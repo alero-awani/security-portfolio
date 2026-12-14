@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
+
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Software Security Audit, Invest Quack | Alero Awani</title>
 <meta name="description" content="Grey-box security audit of a Windows investment app, its database and price feed: 11 findings including command injection, SQL injection and price feed tampering.">
-<link rel="stylesheet" href="../assets/style.css?v=dark1">
+<link rel="stylesheet" href="../assets/style.css?v=theme2">
 </head>
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="../">alero.awani</a>
-  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a></span>
+  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a><button class="theme-toggle" type="button" aria-label="Switch colour theme"><span class="ic"></span><span class="lb"></span></button></span>
 </div></header>
 <div class="hero"><div class="wrap">
   <div class="kicker">Software and Database Security Audit · EPITA MSc Computer Security</div>
@@ -315,6 +317,11 @@
   }
   window.addEventListener('hashchange',fromHash);fromHash();
 })();
+</script>
+<script>
+(function(){var r=document.documentElement,b=document.querySelector('.theme-toggle');if(!b)return;
+function paint(){var l=r.dataset.theme==='light';b.querySelector('.ic').textContent=l?'☾':'☀';b.querySelector('.lb').textContent=l?'dark':'light';b.setAttribute('aria-label',l?'Switch to dark mode':'Switch to light mode')}
+b.addEventListener('click',function(){if(r.dataset.theme==='light'){delete r.dataset.theme;try{localStorage.setItem('theme','dark')}catch(e){}}else{r.dataset.theme='light';try{localStorage.setItem('theme','light')}catch(e){}}paint()});paint()})();
 </script>
 </body>
 </html>

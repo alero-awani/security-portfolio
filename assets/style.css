@@ -121,3 +121,31 @@ footer{border-top:1px solid var(--line);padding:24px 0;color:var(--muted);font:1
 
 @media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}nav.toc{position:static;max-height:none}.verdict{grid-template-columns:repeat(2,1fr)}.report{padding:22px 18px}section.card{padding:20px 18px}.pager .wrap{grid-template-columns:1fr}.pager .next,.pager .all{text-align:left}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- Light mode (same neon theme, light surfaces) ---------- */
+html[data-theme=light]{--bg:#f3f6fb;--card:#ffffff;--card2:#f7f9fd;--ink:#0b1325;--text:#2b3753;--muted:#5d6a88;--line:#d9e1ee;
+ --green:#009e63;--cyan:#0679b8;--pink:#c81f9e;--amber:#a86a00;--violet:#6d3fe0;--red:#d91c4a;color-scheme:light}
+html[data-theme=light] body:before{background:radial-gradient(900px 500px at 90% -10%,rgba(6,121,184,.10),transparent 60%),radial-gradient(700px 500px at -10% 20%,rgba(0,158,99,.08),transparent 60%)}
+html[data-theme=light] body:after{background-image:linear-gradient(rgba(6,121,184,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(6,121,184,.07) 1px,transparent 1px)}
+html[data-theme=light] header.top,html[data-theme=light] .tabbar{background:rgba(255,255,255,.82)}
+html[data-theme=light] .hero{background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.7))}
+html[data-theme=light] header.top .brand:before{text-shadow:none}
+html[data-theme=light] .badge{background:#fff}
+html[data-theme=light] .btn{color:#fff;box-shadow:0 0 0 1px var(--green),0 6px 18px rgba(0,158,99,.28)}
+html[data-theme=light] .btn:hover{color:#fff;box-shadow:0 0 0 1px var(--green),0 8px 26px rgba(0,158,99,.4)}
+html[data-theme=light] .btn.ghost{color:var(--cyan);background:#fff;border-color:rgba(6,121,184,.4);box-shadow:none}
+html[data-theme=light] .tabbar button[aria-selected=true]{text-shadow:none}
+html[data-theme=light] nav.toc,html[data-theme=light] .pager .pg{background:rgba(255,255,255,.92)}
+html[data-theme=light] section.card,html[data-theme=light] .report{background:#fff;box-shadow:0 1px 2px rgba(11,19,37,.04),0 8px 24px rgba(11,19,37,.05)}
+html[data-theme=light] .stat{background:var(--card2)}
+html[data-theme=light] .stat.red{background:rgba(217,28,74,.06)}
+html[data-theme=light] .stat.red b{text-shadow:none}
+html[data-theme=light] th{background:rgba(6,121,184,.06)}
+html[data-theme=light] pre{background:#0b1220;color:#b9ffda}
+html[data-theme=light] figure img{box-shadow:0 6px 20px rgba(11,19,37,.10)}
+html[data-theme=light] .pager .pg:hover{box-shadow:0 0 0 1px var(--green),0 8px 24px rgba(0,158,99,.15)}
+
+/* theme toggle */
+.theme-toggle{appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-left:18px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:12px var(--mono);transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--green);border-color:var(--green)}
+.theme-toggle .ic{font-size:13px;line-height:1}
