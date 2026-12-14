@@ -19,7 +19,7 @@ header.top .brand{font-weight:700;color:#fff;font-size:15px}
 .btn{display:inline-block;padding:9px 16px;border-radius:8px;background:#fff;color:#11162a;font-weight:600;text-decoration:none;font-size:14px}
 .btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}
 main{padding:28px 0 60px}
-.grid{display:grid;grid-template-columns:240px 1fr;gap:28px;align-items:start}
+.grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;align-items:start}
 nav.toc{position:sticky;top:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;font-size:14px}
 nav.toc b{display:block;margin-bottom:8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 nav.toc a{display:block;color:var(--ink);text-decoration:none;padding:4px 0}
@@ -75,3 +75,5 @@ nav.toc{max-height:calc(100vh - 32px);overflow:auto}
 .tabbar button:hover{color:var(--ink)}
 [hidden]{display:none!important}
 nav.toc{top:64px}
+.grid>div{min-width:0}
+p code,li code{word-break:normal;overflow-wrap:anywhere}

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reverse Engineering Report, Custom Packer and C2 Beacon | Alero Awani</title>
+<meta name="description" content="Reverse engineering of two Windows malware samples: unpacking a custom packer in Ghidra and x32dbg, and decoding a C2 beacon, with IOCs and MITRE ATT&amp;CK mapping.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Alero Awani · Security Portfolio</a>
+  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a></span>
+</div></header>
+<div class="hero"><div class="wrap">
+  <div class="kicker">Reverse Engineering Report · EPITA MSc Computer Security</div>
+  <h1>Unpacking a custom packer and decoding a C2 beacon</h1>
+  <p>Reverse engineering of two Windows samples in an isolated lab. Tracing a packer's hidden jump in Ghidra and x32dbg to dump its payload from memory, then running an implant to capture its persistence and decode its encrypted beacon.</p>
+  <p style="margin-top:8px">Individual work by Alero Awani</p>
+  <div class="badges">
+    <span class="badge red">Malicious · 2 samples</span>
+    <span class="badge">Ghidra</span>
+    <span class="badge">x32dbg</span>
+    <span class="badge">FakeNet-NG</span>
+    <span class="badge">Python</span>
+  </div>
+  <div class="btns">
+    <a class="btn" href="Reverse_Engineering_Report.pdf">Full report (PDF, 21 pages)</a>
+    <a class="btn ghost" href="decode_beacon.py">Beacon decoder (.py)</a>
+  </div>
+</div></div>
+<div class="tabbar"><div class="wrap" role="tablist">
+  <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+  <button role="tab" data-tab="report" aria-selected="false">Full Report</button>
+</div></div>
+<main><div class="wrap">
+<div class="grid pane" id="pane-summary">
+<nav class="toc"><b>Summary</b>
+<a class="l2" href="#overview">Overview</a>
+<a class="l2" href="#samples">Sample details</a>
+<a class="l2" href="#packer">Sample 1, custom packer</a>
+<a class="l2" href="#beacon">Sample 2, C2 beacon</a>
+<a class="l2" href="#attack">MITRE ATT&amp;CK</a>
+<a class="l2" href="#iocs">Indicators of compromise</a>
+<a class="l2" href="#tools">Tools and method</a>
+<a class="l2" href="#about">About this analysis</a>
+</nav>
+<div>
+<section class="card" id="overview">
+  <h2>Overview</h2>
+  <div class="verdict">
+    <div class="stat red"><small>Verdict</small><b>2 × Malicious</b></div>
+    <div class="stat"><small>Packer</small><b>Custom, dumped</b></div>
+    <div class="stat"><small>C2 beacon</small><b>Decoded</b></div>
+    <div class="stat"><small>Persistence</small><b>RunOnce</b></div>
+  </div>
+  <p>Two Windows samples were reverse engineered in an isolated lab. The first, <code>malware_exam.bin</code>, hides its real code behind a custom packer. It allocates executable memory, decrypts a payload into it and jumps there through fake <code>push + ret</code> returns that even Ghidra could not follow. The packer was traced in x32dbg and the 0x87000-byte payload was dumped from memory.</p>
+  <p>The second, <code>budget-report.exe</code>, is an implant. It copies itself into AppData, sets two RunOnce keys and beacons to its C2 server about once a minute. The encrypted beacon was decoded with a short Python script, revealing the victim ID and host details it reports.</p>
+</section>
+
+<section class="card" id="samples">
+  <h2>Sample details</h2>
+  <table>
+    <tr><th></th><th><code>malware_exam.bin</code></th><th><code>budget-report.exe</code></th></tr>
+    <tr><th>Type</th><td>PE32 GUI executable, Visual C++ 2008</td><td>Windows executable</td></tr>
+    <tr><th>Disguise</th><td>Fake WinRAR version info ("Command line RAR")</td><td>Named like a business document</td></tr>
+    <tr><th>SHA256</th><td><code>5617238b8d3b232f0743258b89720bb04d941278253e841ee9cbf863d0985c32</code></td><td>Not recorded in the report</td></tr>
+    <tr><th>MD5</th><td><code>69f27b07404cf9c51dd2d2e40fca4d65</code></td><td>Not recorded in the report</td></tr>
+    <tr><th>Key finding</th><td>Custom packer with a hidden jump to an in-memory payload</td><td>RunOnce persistence and an encrypted C2 beacon every minute</td></tr>
+  </table>
+</section>
+
+<section class="card" id="packer">
+  <h2>Sample 1, custom packer in <code>malware_exam.bin</code></h2>
+  <h3>Signs of packing</h3>
+  <ul class="flow">
+    <li>ExeInfo PE found no known packer, but CFF Explorer showed 11 sections, 7 of them with non-standard names</li>
+    <li>Only 3 DLLs and 8 imports, including <code>LoadLibraryA</code> and <code>GetProcAddress</code>, so the real API calls are resolved at runtime</li>
+    <li>The <code>.text</code> section makes up 94 % of the file, and PEStudio flagged an invalid Rich header checksum and 16 indicators</li>
+  </ul>
+  <h3>The hidden jump</h3>
+  <p>The entry function at <code>0x00401200</code> starts normally, but its epilogue is fake. Instead of returning, it pushes an address and executes <code>ret</code>, which works as a jump. Ghidra showed these bytes as data and could not place them in any function until disassembly was forced.</p>
+  <figure><img src="img/fig17.jpg" alt="Ghidra showing the abnormal epilogue after forcing disassembly" loading="lazy"><figcaption>Ghidra: the abnormal epilogue at <code>004014c9</code> revealed by forcing disassembly.</figcaption></figure>
+  <h3>Unpacking</h3>
+  <p>In x32dbg, a breakpoint on <code>VirtualAllocEx</code> caught the packer allocating 0x87000 bytes in its own process with <code>PAGE_EXECUTE_READWRITE</code>, an API that is not even in its import table. The second fake return lands at buffer + 0x86ED0, inside the decrypted payload. The memory region was dumped to a 552,960-byte file that starts with API names rather than an MZ header, confirming it is raw unpacked code.</p>
+  <figure><img src="img/fig26.jpg" alt="x32dbg memory map showing the ERW payload region" loading="lazy"><figcaption>x32dbg memory map: the payload region (0x87000 bytes, execute, read and write).</figcaption></figure>
+</section>
+
+<section class="card" id="beacon">
+  <h2>Sample 2, C2 beacon from <code>budget-report.exe</code></h2>
+  <p>The sample was run with Process Monitor, FakeNet-NG and Regshot capturing its activity, and Autoruns checked for persistence afterwards.</p>
+  <table>
+    <tr><th>Behaviour</th><th>Evidence</th></tr>
+    <tr><td>Deletes itself and copies itself to <code>AppData\Roaming\12648430\BCU.exe</code></td><td>Process Monitor, Autoruns</td></tr>
+    <tr><td>Two unsigned RunOnce entries named <code>*12648430</code> (HKCU and HKLM Wow6432Node)</td><td>Autoruns, Regshot</td></tr>
+    <tr><td>Victim ID stored in <code>SOFTWARE\12648430</code></td><td>Regshot</td></tr>
+    <tr><td>Probes for files named after system processes (<code>winlogon.exe</code>, <code>spoolsv.exe</code>)</td><td>Process Monitor</td></tr>
+    <tr><td>POST to <code>/uan9Bau3LJ9/</code> about once a minute, 944 bytes, fake Internet Explorer 7 User-Agent</td><td>FakeNet-NG</td></tr>
+  </table>
+  <figure><img src="img/fig39.jpg" alt="Autoruns showing two RunOnce entries for BCU.exe" loading="lazy"><figcaption>Autoruns: the two RunOnce entries that restart <code>BCU.exe</code>.</figcaption></figure>
+  <h3>Decoding the beacon</h3>
+  <p>The POST body has three fields. Field <code>a</code> carries the key, two 26-letter alphabets that define a substitution cipher. Field <code>b</code> holds the victim data encrypted with it. The <a href="decode_beacon.py">decoder script</a> reverses the substitution and gives the registration message below, whose <code>uid</code> matches the victim ID written to the registry.</p>
+  <pre>|type:on_exec|uid:533050ad229779495158b575c5850cd1c7c4|priv:admin|arch:x64|gend:desktop|cores:8|os:WIN8|ver:v1.1.1|net:</pre>
+  <figure><img src="img/fig45.jpg" alt="VS Code terminal output of the beacon decoder" loading="lazy"><figcaption>The beacon decoded in VS Code.</figcaption></figure>
+</section>
+
+<section class="card" id="attack">
+  <h2>MITRE ATT&amp;CK mapping</h2>
+  <table>
+    <tr><th>Technique</th><th>ID</th><th>Sample</th></tr>
+    <tr><td>Obfuscated Files or Information: Software Packing</td><td><a href="https://attack.mitre.org/techniques/T1027/002/">T1027.002</a></td><td>1</td></tr>
+    <tr><td>Masquerading (fake WinRAR version info)</td><td><a href="https://attack.mitre.org/techniques/T1036/">T1036</a></td><td>1</td></tr>
+    <tr><td>Native API (runtime <code>GetProcAddress</code>, <code>VirtualAllocEx</code>)</td><td><a href="https://attack.mitre.org/techniques/T1106/">T1106</a></td><td>1</td></tr>
+    <tr><td>Boot or Logon Autostart: Registry Run Keys</td><td><a href="https://attack.mitre.org/techniques/T1547/001/">T1547.001</a></td><td>2</td></tr>
+    <tr><td>Indicator Removal: File Deletion</td><td><a href="https://attack.mitre.org/techniques/T1070/004/">T1070.004</a></td><td>2</td></tr>
+    <tr><td>System Information Discovery</td><td><a href="https://attack.mitre.org/techniques/T1082/">T1082</a></td><td>2</td></tr>
+    <tr><td>Application Layer Protocol: Web Protocols</td><td><a href="https://attack.mitre.org/techniques/T1071/001/">T1071.001</a></td><td>2</td></tr>
+    <tr><td>Encrypted Channel: Symmetric Cryptography (substitution cipher)</td><td><a href="https://attack.mitre.org/techniques/T1573/001/">T1573.001</a></td><td>2</td></tr>
+  </table>
+</section>
+
+<section class="card" id="iocs">
+  <h2>Indicators of compromise</h2>
+  <p class="note">Domains are defanged (<code>[.]</code>) so they cannot be clicked by accident.</p>
+  <table>
+    <tr><th>Type</th><th>Indicator</th></tr>
+    <tr><td>SHA256 (sample 1)</td><td><code>5617238b8d3b232f0743258b89720bb04d941278253e841ee9cbf863d0985c32</code></td></tr>
+    <tr><td>MD5 (sample 1)</td><td><code>69f27b07404cf9c51dd2d2e40fca4d65</code></td></tr>
+    <tr><td>Imphash (sample 1)</td><td><code>4DE321E101993EB64AFA7391FF67DFD0</code></td></tr>
+    <tr><td>SHA256 (dumped payload)</td><td><code>CC3BCC8F020F661335CD10D6420891D1F1C79D2F07103B084F18A2350EE29F1C</code></td></tr>
+    <tr><td>C2 (sample 2)</td><td><code>mbaquyahcn[.]biz</code>, POST <code>/uan9Bau3LJ9/</code></td></tr>
+    <tr><td>File (sample 2)</td><td><code>%APPDATA%\12648430\BCU.exe</code></td></tr>
+    <tr><td>Registry (sample 2)</td><td><code>RunOnce\*12648430</code> (HKCU and HKLM Wow6432Node), <code>SOFTWARE\12648430</code></td></tr>
+    <tr><td>Network pattern</td><td>944-byte POST about every 60 seconds with fields <code>a</code>, <code>b</code>, <code>c</code> and an Internet Explorer 7 User-Agent</td></tr>
+  </table>
+</section>
+
+<section class="card" id="tools">
+  <h2>Tools and method</h2>
+  <ul class="flow">
+    <li><b>File identification</b> with TrIDNet, ExeInfo PE, CFF Explorer and HashMyFiles</li>
+    <li><b>Static analysis</b> with PEStudio and Ghidra</li>
+    <li><b>Debugging and unpacking</b> with x32dbg (breakpoints, memory map, memory dump)</li>
+    <li><b>Dynamic analysis</b> with Process Monitor, FakeNet-NG, Regshot and Autoruns</li>
+    <li><b>Decoding</b> with a Python script in VS Code</li>
+  </ul>
+  <p>The report also answers ten theory questions on static and dynamic analysis, packing, control-flow graphs, stripped binaries, anti-debugging and stack analysis. <a href="#report" data-tab="report">Read the full report</a></p>
+</section>
+
+<section class="card" id="about">
+  <h2>About this analysis</h2>
+  <p>Individual exam report by <b>Alero Awani</b> for the Reverse Engineering course of the MSc Computer Security at EPITA, Paris (November 2026).</p>
+  <p>All work was done in isolated virtual machines. The malware samples are not hosted here.</p>
+</section>
+</div>
+</div>
+
+<div class="grid pane" id="pane-report" hidden>
+<nav class="toc"><b>Table of contents</b>
+<a class="l2" href="#exercise-1-questions">Exercise 1: Questions</a>
+<a class="l2" href="#exercise-2-reverse-engineering-malware-exam-bin">Exercise 2: Reverse engineering malware_exam.bin</a>
+<a class="l3" href="#2-1-file-identification">2.1 File identification</a>
+<a class="l3" href="#2-2-custom-packer-detection-pestudio">2.2 Custom packer detection (PEStudio)</a>
+<a class="l3" href="#2-3-abnormal-function-epilogue">2.3 Abnormal function epilogue</a>
+<a class="l3" href="#2-4-ghidra-and-x32dbg-analysis-of-the-epilogue">2.4 Ghidra and x32dbg analysis of the epilogue</a>
+<a class="l3" href="#2-5-unpacking-and-dumping-the-embedded-code">2.5 Unpacking and dumping the embedded code</a>
+<a class="l3" href="#2-6-alternative-to-virtualalloc">2.6 Alternative to VirtualAlloc</a>
+<a class="l2" href="#exercise-3-static-and-dynamic-analysis-of-budget-report-exe">Exercise 3: Static and dynamic analysis of budget-report.exe</a>
+<a class="l2" href="#conclusion">Conclusion</a>
+</nav>
+<div class="card report">
+<h2 id="exercise-1-questions">Exercise 1: Questions</h2>
+<p class="qa"><b>1. Why is reverse engineering important for software security and vulnerability research?</b> It lets us understand software without its source code, so we can analyse malware, find vulnerabilities before attackers do, and build detections and patches.</p>
+<p class="qa"><b>2. Discuss ethical and legal considerations when reverse engineering software.</b> We must only reverse software we are authorised to analyse, respect licences and laws (EU Software Directive, computer misuse laws), disclose vulnerabilities responsibly, and handle malware only in isolated labs.</p>
+<p class="qa"><b>3. Explain the difference between static and dynamic analysis. When would you prefer one over the other?</b> Static analysis examines the program without running it, while dynamic analysis runs it and watches its behaviour; we prefer static for safe triage and full code coverage, and dynamic for packed or obfuscated samples and fast IOCs.</p>
+<p class="qa"><b>4. Explain how packing or obfuscation complicates reverse engineering and how tools handle it.</b> Packing and obfuscation hide the real code, strings and imports, so we detect them with entropy and section checks (PEStudio, DIE) and recover the code with unpackers, debuggers (x32dbg) and memory dumps.</p>
+<p class="qa"><b>5. Why are control-flow graphs important in reverse engineering?</b> A control-flow graph shows a function's branches and loops at a glance, which helps us find key decisions (such as checks), spot obfuscation, and compare code between versions.</p>
+<p class="qa"><b>6. What information can be recovered from a stripped binary, and what is typically lost? How do reverse engineers compensate for this?</b> The code, imports, strings and constants remain, but function and variable names, types and debug information are lost, so we compensate with library signatures (FLIRT, Function ID), strings and imports, renaming as we go, and debugging.</p>
+<p class="qa"><b>7. Given a disassembled function, how do you determine its purpose and inputs/outputs?</b> We read the arguments from the calling convention (stack offsets or registers), the return value from EAX, and the purpose from the APIs it calls, its strings, constants and loops, then confirm it in a debugger.</p>
+<p class="qa"><b>8. How would you determine whether a binary uses anti-debugging techniques?</b> We look for APIs such as IsDebuggerPresent, CheckRemoteDebuggerPresent and NtQueryInformationProcess, PEB BeingDebugged checks, timing checks and TLS callbacks, and confirm it when the program behaves differently under a debugger.</p>
+<p class="qa"><b>9. You are given a binary that performs license validation. Describe the steps you would take to bypass or understand the validation logic.</b> In an authorised lab, we find the error message string, follow its references to the check function, study the comparison and conditional jump in Ghidra and x32dbg, then either reverse the algorithm or patch the jump.</p>
+<p class="qa"><b>10. What is the role of the stack in function calls, and how can stack analysis reveal vulnerabilities or logic errors?</b> The stack holds a function's arguments, return address, saved registers and local variables, so comparing buffer sizes with how much data is copied reveals overflows that overwrite the return address, as well as uninitialised variables and stack imbalances.</p>
+<h2 id="exercise-2-reverse-engineering-malware-exam-bin">Exercise 2: Reverse engineering <code>malware_exam.bin</code></h2>
+<p><code>malware_exam.bin</code> is wrapped in a custom packer. It decrypts an embedded payload into memory it allocates with VirtualAllocEx, then hides the jump to that payload behind an abnormal function epilogue (push + ret in place of a normal return). The exercise has six steps.</p>
+<h3 id="2-1-file-identification">2.1 File identification</h3>
+<h4>Step 1: TrIDNet</h4>
+<p>First, I opened TrIDNet, selected <code>malware_exam.bin</code> and clicked Analyze.</p>
+<p>We can see that the file is a Windows executable (EXE), even though its extension is .bin.</p>
+<figure><img src="img/fig01.jpg" alt="TrIDNet identifies malware_exam.bin as an EXE." loading="lazy"><figcaption>Figure 1: TrIDNet identifies <code>malware_exam.bin</code> as an EXE.</figcaption></figure>
+<h4>Step 2: ExeInfo PE</h4>
+<p>Next, I dragged the file into ExeInfo PE.</p>
+<p>We can see that the file is a 32-bit Windows GUI program built with Visual Studio 2008, and that no known packer is detected.</p>
+<figure><img src="img/fig02.jpg" alt="ExeInfo PE detects Visual C++ 2008 and no known packer." loading="lazy"><figcaption>Figure 2: ExeInfo PE detects Visual C++ 2008 and no known packer.</figcaption></figure>
+<h4>Step 3: CFF Explorer</h4>
+<p>Then, I opened the file in CFF Explorer and checked its headers one by one.</p>
+<p>On the main page, we can see that the file is a PE32 that pretends to be WinRAR ("Command line RAR" by Alexander Roshal).</p>
+<figure><img src="img/fig03.jpg" alt="CFF Explorer shows a PE32 file with fake WinRAR version information." loading="lazy"><figcaption>Figure 3: CFF Explorer shows a PE32 file with fake WinRAR version information.</figcaption></figure>
+<p>Next, I opened the Hex Editor, and we can see that the file starts with 4D 5A ("MZ") and has the "PE" signature at offset 0xD0.</p>
+<figure><img src="img/fig04.jpg" alt="Hex Editor. &quot;MZ&quot; at offset 0x00, e_lfanew = D0 at offset 0x3C, and &quot;PE&quot; at offset 0xD0." loading="lazy"><figcaption>Figure 4: Hex Editor. "MZ" at offset 0x00, e_lfanew = D0 at offset 0x3C, and "PE" at offset 0xD0.</figcaption></figure>
+<p>Then, I opened the Dos Header, and we can see that e_magic is 5A4D ("MZ") and e_lfanew is 000000D0.</p>
+<figure><img src="img/fig05.jpg" alt="Dos Header. e_magic 5A4D, e_lfanew 000000D0, and non-zero reserved fields at 0x24–0x3A." loading="lazy"><figcaption>Figure 5: Dos Header. e_magic 5A4D, e_lfanew 000000D0, and non-zero reserved fields at 0x24–0x3A.</figcaption></figure>
+<p>In the File Header, we can see that the file is 32-bit (Machine 014C) with 11 sections, compiled on 13 Feb 2015.</p>
+<figure><img src="img/fig06.jpg" alt="File Header. Machine 014C (Intel 386), 11 sections, timestamp 54DD475C." loading="lazy"><figcaption>Figure 6: File Header. Machine 014C (Intel 386), 11 sections, timestamp 54DD475C.</figcaption></figure>
+<p>In the Optional Header, we can see that the real entry point is 0x00401200 (ImageBase 00400000 + AddressOfEntryPoint 00001200).</p>
+<figure><img src="img/fig07.jpg" alt="Optional Header. Magic 010B (PE32), entry point 00001200 in .text, image base 00400000." loading="lazy"><figcaption>Figure 7: Optional Header. Magic 010B (PE32), entry point 00001200 in .text, image base 00400000.</figcaption></figure>
+<p>In the Section Headers, we can see 7 non-standard section names (.t22112 to .rdat), a first sign of a custom packer.</p>
+<figure><img src="img/fig08.jpg" alt="Section Headers. 11 sections, including the 7 non-standard ones." loading="lazy"><figcaption>Figure 8: Section Headers. 11 sections, including the 7 non-standard ones.</figcaption></figure>
+<h4>Step 4: HashMyFiles</h4>
+<p>Finally, I added the file to HashMyFiles to calculate its hashes.</p>
+<p>We can see that the SHA-256 is 5617238b8d3b232f0743258b89720bb04d941278253e841ee9cbf863d0985c32 and the MD5 is 69f27b07404cf9c51dd2d2e40fca4d65.</p>
+<figure><img src="img/fig09.jpg" alt="HashMyFiles shows the MD5, SHA-1, CRC32 and SHA-256 hashes of malware_exam.bin." loading="lazy"><figcaption>Figure 9: HashMyFiles shows the MD5, SHA-1, CRC32 and SHA-256 hashes of <code>malware_exam.bin</code>.</figcaption></figure>
+<p class="note"><b>Result:</b> <code>malware_exam.bin</code> is a 32-bit Windows GUI executable, compiled with Visual C++ 2008 on 13 Feb 2015. Its entry point is 0x00401200 and it has 7 non-standard sections, which points to a custom packer.</p>
+<h3 id="2-2-custom-packer-detection-pestudio">2.2 Custom packer detection (PEStudio)</h3>
+<h4>Overview</h4>
+<p>First, I opened <code>malware_exam.bin</code> in PEStudio 9.61. PEStudio reads the file without running it.</p>
+<p>We can see that it is a 32-bit GUI executable with a fake WinRAR version and an invalid Rich header checksum.</p>
+<figure><img src="img/fig10.jpg" alt="PEStudio overview. 32-bit GUI executable, fake WinRAR version, invalid Rich header checksum." loading="lazy"><figcaption>Figure 10: PEStudio overview. 32-bit GUI executable, fake WinRAR version, invalid Rich header checksum.</figcaption></figure>
+<h4>Libraries</h4>
+<p>Next, I opened libraries. We can see that the file uses only 3 DLLs: KERNEL32.dll (5 imports), USER32.dll (1) and ADVAPI32.dll (2).</p>
+<figure><img src="img/fig11.jpg" alt="Only 3 libraries are imported." loading="lazy"><figcaption>Figure 11: Only 3 libraries are imported.</figcaption></figure>
+<h4>Imports</h4>
+<p>Then, I opened imports, and we can see only 8 functions, including LoadLibraryA and GetProcAddress, which hide the real API calls.</p>
+<figure><img src="img/fig12.jpg" alt="Only 8 imports, including LoadLibraryA and GetProcAddress." loading="lazy"><figcaption>Figure 12: Only 8 imports, including LoadLibraryA and GetProcAddress.</figcaption></figure>
+<h4>Sections</h4>
+<p>After that, I opened sections, and we can see that PEStudio flags them in red (characteristics &gt; execute) and that .text makes up 94 % of the file.</p>
+<figure><img src="img/fig13.jpg" alt="PEStudio sections. .text is 94 % of the file, and the five .t sections are identical." loading="lazy"><figcaption>Figure 13: PEStudio sections. .text is 94 % of the file, and the five .t sections are identical.</figcaption></figure>
+<h4>Indicators</h4>
+<p>Next, I opened indicators, and we can see 16 indicators, including the fake WinRAR manifest and version, and the imphash 4DE321E101993EB64AFA7391FF67DFD0.</p>
+<figure><img src="img/fig14.jpg" alt="PEStudio indicators." loading="lazy"><figcaption>Figure 14: PEStudio indicators.</figcaption></figure>
+<p class="note"><b>Result:</b> ExeInfo PE found no known packer, yet the file has custom section names, extra executable sections, only 8 imports with LoadLibraryA/GetProcAddress, and a modified header. We can see that the file is packed with a custom packer.</p>
+<h3 id="2-3-abnormal-function-epilogue">2.3 Abnormal function epilogue</h3>
+<p>First, I imported <code>malware_exam.bin</code> into Ghidra and analysed it, and we can see the entry function entry at 00401200 starting with a normal prologue (PUSH EBP; MOV EBP,ESP; SUB ESP,0x14) followed by the CreateFileW and LoadCursorA checks.</p>
+<figure><img src="img/fig15.jpg" alt="Ghidra at the entry function 00401200." loading="lazy"><figcaption>Figure 15: Ghidra at the entry function 00401200.</figcaption></figure>
+<p>Next, I went to 004014c9, and we can see that Ghidra shows the fake epilogue (004014b1–004014db) only as raw ?? bytes, while the real epilogue LAB_004014dc is reached only from the early exit at 00401256, and the decompiler wrongly ends entry with return _DAT_004ca0c8;.</p>
+<figure><img src="img/fig16.jpg" alt="Ghidra does not recognise the fake epilogue as code." loading="lazy"><figcaption>Figure 16: Ghidra does not recognise the fake epilogue as code.</figcaption></figure>
+<p>After that, I clicked 004014c9 and pressed D to force disassembly, and we can see the hidden code appear: MOV EAX,FUN_00401130, junk MOV EDI,EDI / MOV ECX,ECX, then PUSH EAX=&gt;FUN_00401130.</p>
+<figure><img src="img/fig17.jpg" alt="The abnormal epilogue revealed in Ghidra." loading="lazy"><figcaption>Figure 17: The abnormal epilogue revealed in Ghidra.</figcaption></figure>
+<p>Then, I went to 00401130, and we can see FUN_00401130 replacing ESP with a saved value and pushing new addresses before its RET, so this "return" is really a jump.</p>
+<figure><img src="img/fig18.jpg" alt="FUN_00401130 rewrites the stack before its fake return." loading="lazy"><figcaption>Figure 18: FUN_00401130 rewrites the stack before its fake return.</figcaption></figure>
+<p>Finally, I opened the Function Graph at 004014c9, and we can see "Location is not in a defined or undefined function", which proves the push + ret trick hides this code from Ghidra's analysis.</p>
+<figure><img src="img/fig19.jpg" alt="Ghidra cannot place 004014c9 in any function." loading="lazy"><figcaption>Figure 19: Ghidra cannot place 004014c9 in any function.</figcaption></figure>
+<h3 id="2-4-ghidra-and-x32dbg-analysis-of-the-epilogue">2.4 Ghidra and x32dbg analysis of the epilogue</h3>
+<p>First, I opened <code>malware_exam.bin</code> in x32dbg and clicked Debug → Run, and we can see that it stops at the entry point 00401200 (push ebp; mov ebp, esp; sub esp, 14).</p>
+<figure><img src="img/fig20.jpg" alt="x32dbg at the entry point 00401200." loading="lazy"><figcaption>Figure 20: x32dbg at the entry point 00401200.</figcaption></figure>
+<p>Next, I continued to 00401399, and we can see push + ret pairs (push 004013A0; ret, push 004013A6; ret) that jump to the next line instead of returning, a trick to fool disassemblers.</p>
+<figure><img src="img/fig21.jpg" alt="Fake returns in the copy loop at 00401394–004013A5." loading="lazy"><figcaption>Figure 21: Fake returns in the copy loop at 00401394–004013A5.</figcaption></figure>
+<p>Then, I set breakpoints on the two fake returns, and we can see them at 004014DB and 00401167 in the Breakpoints tab.</p>
+<figure><img src="img/fig22.jpg" alt="Breakpoints on the two fake returns." loading="lazy"><figcaption>Figure 22: Breakpoints on the two fake returns.</figcaption></figure>
+<p>After that, I followed 004CA0C8 in the dump, and we can see 00 00 23 02, so the packer's allocated buffer is at 0x02230000.</p>
+<figure><img src="img/fig23.jpg" alt="The allocated buffer address 0x02230000, stored at 004CA0C8." loading="lazy"><figcaption>Figure 23: The allocated buffer address 0x02230000, stored at 004CA0C8.</figcaption></figure>
+<p>Next, I clicked Debug → Run, and we can see the program stop on the fake ret at 004014DB, with the real epilogue (pop edi; mov esp, ebp; pop ebp; ret) right below it, never executed.</p>
+<figure><img src="img/fig24.jpg" alt="The abnormal epilogue at 004014DB." loading="lazy"><figcaption>Figure 24: The abnormal epilogue at 004014DB.</figcaption></figure>
+<p>Then, I stepped into 00401130 and ran to 00401167, and we can see that the top of the stack and ECX hold 022B6ED0 (buffer 02230000 + 86ED0), so this second ret jumps into the unpacked payload.</p>
+<figure><img src="img/fig25.jpg" alt="The final fake return at 00401167 jumps to the payload at 022B6ED0." loading="lazy"><figcaption>Figure 25: The final fake return at 00401167 jumps to the payload at 022B6ED0.</figcaption></figure>
+<h3 id="2-5-unpacking-and-dumping-the-embedded-code">2.5 Unpacking and dumping the embedded code</h3>
+<p>First, after a restart, I ran again to 00401167, and we can see ECX = 02326ED0, so the payload buffer is now at 022A0000 (02326ED0 − 86ED0).</p>
+<p>Next, I opened the Memory Map, and we can see the region 022A0000, size 00087000, type PRV, with protection ERW (execute + read + write), which normal program memory never has.</p>
+<figure><img src="img/fig26.jpg" alt="The unpacked payload region 022A0000 (size 0x87000, ERW)." loading="lazy"><figcaption>Figure 26: The unpacked payload region 022A0000 (size 0x87000, ERW).</figcaption></figure>
+<p>Then, I right-clicked the region and chose Dump Memory to File, and we can see in the Log that 022A0000[87000] was written to <code>dump_022A0000.bin</code>.</p>
+<figure><img src="img/fig27.jpg" alt="The unpacked payload saved to dump_022A0000.bin." loading="lazy"><figcaption>Figure 27: The unpacked payload saved to <code>dump_022A0000.bin</code>.</figcaption></figure>
+<p>Finally, I opened the dump in PEStudio, and we can see a 552,960-byte file (entropy 6.774) that does not start with "MZ" but with the API names GetProcAddress and VirtualAlloc, so it is raw unpacked code, not a ready-made exe.</p>
+<figure><img src="img/fig28.jpg" alt="The dumped payload in PEStudio, SHA-256 CC3BCC8F020F661335CD10D6420891D1F1C79D2F07103B084F18A2350EE29F1C." loading="lazy"><figcaption>Figure 28: The dumped payload in PEStudio, SHA-256 CC3BCC8F020F661335CD10D6420891D1F1C79D2F07103B084F18A2350EE29F1C.</figcaption></figure>
+<h3 id="2-6-alternative-to-virtualalloc">2.6 Alternative to VirtualAlloc</h3>
+<p>First, I set a breakpoint with bp VirtualAllocEx and clicked Debug → Run, and we can see the program stop in kernel32.VirtualAllocEx, which means the packer uses VirtualAllocEx on itself instead of VirtualAlloc, an API that is not even in its import table.</p>
+<figure><img src="img/fig29.jpg" alt="The packer stops in VirtualAllocEx, not VirtualAlloc." loading="lazy"><figcaption>Figure 29: The packer stops in VirtualAllocEx, not VirtualAlloc.</figcaption></figure>
+<p>Next, I set a breakpoint on the call itself at 00401707 (call dword ptr ss:[ebp-10]), and we can see the arguments on the stack: FFFFFFFF (the current process), 00000000, 00087000 (size), 00003000 (MEM_COMMIT | MEM_RESERVE) and 00000040 (PAGE_EXECUTE_READWRITE).</p>
+<figure><img src="img/fig30.jpg" alt="The call to VirtualAllocEx at 00401707 and its five arguments." loading="lazy"><figcaption>Figure 30: The call to VirtualAllocEx at 00401707 and its five arguments.</figcaption></figure>
+<p>Then, I stepped into the call, and we can see that it lands in kernel32.VirtualAllocEx with the return address 0040170A in the malware on top of the stack.</p>
+<figure><img src="img/fig31.jpg" alt="Inside kernel32.VirtualAllocEx, called from 0040170A." loading="lazy"><figcaption>Figure 31: Inside kernel32.VirtualAllocEx, called from 0040170A.</figcaption></figure>
+<p>Finally, I ran until the call returned to 0040170A, and we can see EAX = 02240000, the address of the new executable memory.</p>
+<figure><img src="img/fig32.jpg" alt="VirtualAllocEx returns the new buffer 02240000 in EAX." loading="lazy"><figcaption>Figure 32: VirtualAllocEx returns the new buffer 02240000 in EAX.</figcaption></figure>
+<h2 id="exercise-3-static-and-dynamic-analysis-of-budget-report-exe">Exercise 3: Static and dynamic analysis of <code>budget-report.exe</code></h2>
+<h4>Before running the malware</h4>
+<p>First, I started Process Monitor, and we can see it capturing the normal system activity (Explorer.EXE, svchost.exe) before the sample runs.</p>
+<figure><img src="img/fig33.jpg" alt="Process Monitor before the sample runs." loading="lazy"><figcaption>Figure 33: Process Monitor before the sample runs.</figcaption></figure>
+<p>Next, I started FakeNet-NG, and we can see it already answering the normal Windows DNS requests (client.wns.windows.com) with its fake address 192.0.2.123.</p>
+<figure><img src="img/fig34.jpg" alt="FakeNet-NG intercepting normal Windows traffic." loading="lazy"><figcaption>Figure 34: FakeNet-NG intercepting normal Windows traffic.</figcaption></figure>
+<p>Then, I started Regshot and took the 1st shot, and we can see the baseline completed (Keys: 3478, Values: 5252, Time: 5s125ms) with the 2nd shot button now available.</p>
+<figure><img src="img/fig35.jpg" alt="Regshot 1st shot completed." loading="lazy"><figcaption>Figure 35: Regshot 1st shot completed.</figcaption></figure>
+<h4>Running the malware</h4>
+<p>First, I resumed Procmon and ran <code>budget-report.exe</code>, and we can see in FakeNet a DNS request for <code>mbaquyahcn.biz</code> followed by a POST /uan9Bau3LJ9/ from "program name unknown" (PID 1724), carrying an encoded beacon (a=, b=, c=, 944 bytes) that registers the victim with the C2 server.</p>
+<figure><img src="img/fig36.jpg" alt="The C2 beacon to mbaquyahcn.biz, saved as http_20261105_073112.txt." loading="lazy"><figcaption>Figure 36: The C2 beacon to <code>mbaquyahcn.biz</code>, saved as http_20261105_073112.txt.</figcaption></figure>
+<p>Next, I paused Procmon, and we can see <code>budget-report.exe</code> (PID 1724) probing for files named after Windows system processes (C:\Users\Alero\winlogon.exe, spoolsv.exe) and in its own folder and AppData\Local\Temp, all returning NAME NOT FOUND, while repeatedly creating and ending threads.</p>
+<figure><img src="img/fig37.jpg" alt="budget-report.exe (PID 1724) probing for system-process file names." loading="lazy"><figcaption>Figure 37: <code>budget-report.exe</code> (PID 1724) probing for system-process file names.</figcaption></figure>
+<p>Then, I kept watching FakeNet for about 3 minutes, and we can see the malware beaconing to <code>mbaquyahcn.biz</code> about once a minute (07:31:12, 07:32:19, 07:33:25, 07:34:30), each POST 944 bytes with a fake Internet Explorer 7 User-Agent.</p>
+<figure><img src="img/fig38.jpg" alt="Repeated C2 beacons roughly every minute." loading="lazy"><figcaption>Figure 38: Repeated C2 beacons roughly every minute.</figcaption></figure>
+<p>After that, I opened Autoruns on the Logon tab, and we can see two unsigned RunOnce entries named *12648430 (under HKCU and under HKLM\… \Wow6432Node) that start C:\Users\Alero\AppData\Roaming\12648430\BCU.exe, the malware's persistence.</p>
+<figure><img src="img/fig39.jpg" alt="The malware&#x27;s RunOnce persistence for BCU.exe." loading="lazy"><figcaption>Figure 39: The malware's RunOnce persistence for BCU.exe.</figcaption></figure>
+<p>Then, I opened the saved request http_20261105_073533.txt in Notepad to examine the encoded beacon, and we can see that a= holds the cipher key (opmqnlijgkhebyvwzaxcurstfd:dgehfizaxuycvstqrwnklopmjb) and b= decodes to <code>|type:on_exec|uid:533050ad229779495158b575c5850cd1c7c4|priv:admin|arch:x64|gend:desktop|cores:8|os:WIN8|ver:v1.1.1|net:</code> a new victim registering with the C2 server.</p>
+<figure><img src="img/fig40.jpg" alt="The encoded beacon saved by FakeNet." loading="lazy"><figcaption>Figure 40: The encoded beacon saved by FakeNet.</figcaption></figure>
+<p>Next, I took the Regshot 2nd shot, and we can see it completed (Keys: 403727, Values: 695304, Time: 924s921ms) with the Compare button now available.</p>
+<figure><img src="img/fig41.jpg" alt="Regshot 2nd shot completed." loading="lazy"><figcaption>Figure 41: Regshot 2nd shot completed.</figcaption></figure>
+<p>Then, I clicked Compare, and we can see 4 keys deleted, 4 keys added, 1 value deleted, 984 values added and 104 values modified, including the malware's persistence HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce\*12648430 = C:\Users\Alero\AppData\Roaming\12648430\BCU.exe and its victim ID HKU\S-1-5-21-…-1001\SOFTWARE\12648430 = 533050ad229779495158b575c5850cd1c7c4, the same uid sent in the beacon.</p>
+<figure><img src="img/fig42.jpg" alt="Regshot comparison, with the malware&#x27;s RunOnce and victim-ID values." loading="lazy"><figcaption>Figure 42: Regshot comparison, with the malware's RunOnce and victim-ID values.</figcaption></figure>
+<p>After that, I scrolled to the modified values, and we can see only normal Windows changes (audio journal, certificate updates, DiagTrack telemetry counters).</p>
+<figure><img src="img/fig43.jpg" alt="Regshot values modified, all normal Windows activity." loading="lazy"><figcaption>Figure 43: Regshot values modified, all normal Windows activity.</figcaption></figure>
+<h4>Examining the beacon in VS Code</h4>
+<p>First, I copied the POST body from http_20261105_073533.txt into <code>shellcode-examination.txt</code> and opened it in VS Code on the Mac, and we can see the double URL-encoded a= field at the start.</p>
+<figure><img src="img/fig44.jpg" alt="The encoded beacon in VS Code." loading="lazy"><figcaption>Figure 44: The encoded beacon in VS Code.</figcaption></figure>
+<p>Then, I ran my decoder <code>decode_beacon.py</code> in the VS Code terminal, and we can see the key and the decrypted beacon <code>|type:on_exec|uid:533050ad229779495158b575c5850cd1c7c4|priv:admin|arch:x64|gend:desktop|cores:8|os:WIN8|ver:v1.1.1|net:</code></p>
+<figure><img src="img/fig45.jpg" alt="The beacon decoded in VS Code." loading="lazy"><figcaption>Figure 45: The beacon decoded in VS Code.</figcaption></figure>
+<h2 id="conclusion">Conclusion</h2>
+<p>In Exercise 2, <code>malware_exam.bin</code> turned out to be packed with a custom packer: it hides its imports, fakes a WinRAR identity, allocates executable memory with VirtualAllocEx on itself instead of VirtualAlloc, decrypts its payload into that memory, and jumps to it through abnormal push + ret epilogues that even Ghidra could not follow, so we unpacked it in x32dbg and dumped the 0x87000-byte payload.</p>
+<p>In Exercise 3, <code>budget-report.exe</code> deleted itself, copied itself to AppData\Roaming\12648430\BCU.exe, set two RunOnce keys for persistence, stored its victim ID in SOFTWARE\12648430, and beaconed about once a minute to <code>mbaquyahcn.biz</code> with an encrypted message, which we decoded to its victim-registration data.</p>
+<p>Together, the exercises show that static and dynamic analysis complement each other: static tools revealed the packer and the hidden code, and running the samples in an isolated lab revealed their real behaviour and the IOCs.</p>
+</div>
+</div>
+</div></main>
+<footer><div class="wrap">© 2026 Alero Awani · <a href="../">Security portfolio</a> · The malware samples are not hosted on this site.</div></footer>
+<script>
+(function(){
+  var btns=document.querySelectorAll('[role=tab]');
+  function show(t,scroll){
+    btns.forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===t)});
+    document.getElementById('pane-summary').hidden=t!=='summary';
+    document.getElementById('pane-report').hidden=t!=='report';
+    if(scroll)window.scrollTo({top:document.querySelector('.tabbar').offsetTop,behavior:'smooth'});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab,true);history.replaceState(null,'',b.dataset.tab==='report'?'#report':'#summary')})});
+  document.querySelectorAll('a[data-tab]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.dataset.tab,true);history.replaceState(null,'','#report')})});
+  function fromHash(){
+    var h=location.hash.slice(1);if(!h)return show('summary');
+    if(h==='report')return show('report',true);if(h==='summary')return show('summary',true);
+    var el=document.getElementById(h);if(!el)return;
+    show(el.closest('#pane-report')?'report':'summary');el.scrollIntoView();
+  }
+  window.addEventListener('hashchange',fromHash);fromHash();
+})();
+</script>
+</body>
+</html>
