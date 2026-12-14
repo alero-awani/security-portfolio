@@ -5,7 +5,7 @@
 <script>try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Security Portfolio | Alero Awani</title>
+<title>Alero Awani | Security Analyst Portfolio</title>
 <meta name="description" content="Security analysis reports by Alero Awani, MSc Cybersecurity student at EPITA: malware analysis, reverse engineering, web and software security audits, and penetration testing.">
 <style>
 :root{--bg:#070b14;--panel:#0d1424;--line:#1c2a44;--text:#d6e2ff;--muted:#7f8fb3;--green:#3dffa2;--cyan:#38e1ff;--pink:#ff4fd8;--amber:#ffc857;--red:#ff5c7a;
@@ -95,21 +95,22 @@ html[data-theme=light] .c-sw{--acc:#6d3fe0}
 .theme-toggle:hover{color:var(--green);border-color:var(--green)}
 @media (max-width:900px){.hero{grid-template-columns:minmax(0,1fr);padding-top:44px}.stats{grid-template-columns:repeat(2,1fr)}nav.links a:not(:last-child){display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+nav.links a.on{color:var(--green)}
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <a class="brand" href="./"><b>&gt;_</b> alero.awani</a>
-  <nav class="links"><a href="#reports">reports</a><a href="https://github.com/Alero-Awani">github</a><a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">linkedin</a><a href="https://medium.com/@aleroawani">medium</a><button class="theme-toggle" type="button" aria-label="Switch colour theme"><span class="ic"></span><span class="lb"></span></button></nav>
+  <nav class="links"><a href="#reports" class="on">security</a><a href="cloud/">cloud</a><a href="writing/">writing</a><a href="https://github.com/Alero-Awani">github</a><a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">linkedin</a><button class="theme-toggle" type="button" aria-label="Switch colour theme"><span class="ic"></span><span class="lb"></span></button></nav>
 </div></header>
 <main class="wrap">
 <section class="hero">
   <div>
-    <div class="kicker">Security Portfolio</div>
-    <h1>Alero Awani<br><span class="glow">Find it. Prove it.</span><br>Fix it.</h1>
-    <p class="lead">Final-year MSc Cybersecurity student at EPITA with 2+ years of DevOps and SRE experience. These are write-ups of my security work in malware analysis, reverse engineering, application security and penetration testing.</p>
+    <div class="kicker">Portfolio</div>
+    <h1>Alero Awani<br><span class="glow">Security Analyst</span></h1>
+    <p class="lead">Final-year MSc Cybersecurity student at EPITA with 2+ years of DevOps and SRE experience. Here you will find my security reports in malware analysis, reverse engineering, application security and penetration testing, along with my cloud projects and technical writing.</p>
     <div class="chips"><span class="chip">Ghidra</span><span class="chip">x32dbg</span><span class="chip">Burp Suite</span><span class="chip">Wireshark</span><span class="chip">YARA</span><span class="chip">Kali Linux</span></div>
-    <div class="cta"><a class="btn primary" href="#reports">./view_reports</a><a class="btn ghost" href="https://github.com/Alero-Awani">github.com/Alero-Awani</a></div>
+    <div class="cta"><a class="btn primary" href="#reports">./view_reports</a><a class="btn ghost" href="cloud/">./cloud_projects</a></div>
   </div>
   <div class="term" aria-label="Terminal showing the list of reports">
     <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>alero@portfolio: ~/reports</span></div>
@@ -162,6 +163,23 @@ Alero Awani · MSc Cybersecurity @ EPITA Paris
     <p>WAHH-based pentest of a PHP web app, chaining SQL injection, file inclusion and a web shell to root on the server.</p>
     <div class="meta"><span class="sev">13 findings · 6 high</span><span>SQLi · LFI · RFI</span></div>
     <span class="open">open report</span>
+  </a>
+</div>
+<h2 id="more"><span>02</span> Also here</h2>
+<div class="cards">
+  <a class="card c-web" href="cloud/">
+    <div class="top"><span class="tag">Cloud &amp; DevOps</span><span class="num">8 projects</span></div>
+    <h3>Cloud Projects</h3>
+    <p>Kubernetes networking and access control, production EKS with Terraform, GitOps with Argo CD, serverless on AWS and multi-tenant observability.</p>
+    <div class="meta"><span>Kubernetes</span><span>AWS</span><span>Terraform</span><span>Argo CD</span></div>
+    <span class="open">view projects</span>
+  </a>
+  <a class="card c-re" href="writing/">
+    <div class="top"><span class="tag">Writing</span><span class="num">4 articles</span></div>
+    <h3>Technical Writing</h3>
+    <p>Tutorials and deep dives on Kubernetes, AWS, Terraform and Go, published on Medium and AWS Tip.</p>
+    <div class="meta"><span>Medium</span><span>AWS Tip</span></div>
+    <span class="open">read articles</span>
   </a>
 </div>
 </main>
