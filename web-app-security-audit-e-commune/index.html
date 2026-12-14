@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Application Security Audit, e-commune | Alero Awani</title>
+<meta name="description" content="Grey-box security audit of a PHP and MySQL council portal: 18 findings scored with CVSS 4.0, from SQL injection and remote code execution to payment logic fraud.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Alero Awani · Security Portfolio</a>
+  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a></span>
+</div></header>
+<div class="hero"><div class="wrap">
+  <div class="kicker">Web Application Security Audit · EPITA MSc Computer Security</div>
+  <h1>e-commune council portal</h1>
+  <p>Grey-box audit of a PHP and MySQL web portal for residents, council staff and administrators. 18 vulnerabilities scored with CVSS 4.0 and mapped to CWE, from SQL injection and remote code execution to invoice fraud.</p>
+  <p style="margin-top:8px">Team: Alero Awani, Ege Goral, Nivesh Vemasani</p>
+  <div class="badges">
+    <span class="badge red">5 Critical · 5 High · 8 Medium</span>
+<span class="badge">OWASP</span>
+<span class="badge">Burp Suite</span>
+<span class="badge">CVSS 4.0</span>
+  </div>
+  <div class="btns">
+    <a class="btn" href="e-commune_Security_Audit_Report.pdf">Full report (PDF, 47 pages)</a>
+  </div>
+</div></div>
+<div class="tabbar"><div class="wrap" role="tablist">
+  <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+  <button role="tab" data-tab="report" aria-selected="false">Full Report</button>
+</div></div>
+<main><div class="wrap">
+<div class="grid pane" id="pane-summary">
+<nav class="toc"><b>Summary</b>
+<a class="l2" href="#overview">Overview</a>
+<a class="l2" href="#target">Target and scope</a>
+<a class="l2" href="#chains">Attack paths</a>
+<a class="l2" href="#findings">All 18 findings</a>
+<a class="l2" href="#fixes">Fix first</a>
+<a class="l2" href="#tools">Tools and method</a>
+<a class="l2" href="#about">About this audit</a>
+</nav>
+<div>
+<section class="card" id="overview">
+  <h2>Overview</h2>
+  <div class="verdict">
+    <div class="stat"><small>Findings</small><b>18</b></div>
+    <div class="stat red"><small>Critical</small><b>5</b></div>
+    <div class="stat"><small>High</small><b>5</b></div>
+    <div class="stat"><small>Medium</small><b>8</b></div>
+  </div>
+  <p>A grey-box security audit of <b>e-commune</b>, a council web portal where residents pay taxes, request documents and message council staff. Every finding is scored with CVSS 4.0 and mapped to a CWE, with reproduction steps, screenshots, impact and remediation.</p>
+  <p>The verdict is that the portal is not ready for deployment. Without any account, an attacker can log in as administrator, run commands on the server and download the whole database. A logged-in resident can read other people's messages and clear or even reverse their own tax invoices.</p>
+</section>
+
+<section class="card" id="target">
+  <h2>Target and scope</h2>
+  <table>
+    <tr><th>Application</th><td>e-commune, PHP and MySQL on an EasyPHP (Apache) stack</td></tr>
+    <tr><th>Lab</th><td>Windows lab virtual machine, attacked from Kali Linux</td></tr>
+    <tr><th>Approach</th><td>Grey-box, with test accounts for each role</td></tr>
+    <tr><th>Roles</th><td>Visitor, resident (chef de famille), agent (council staff), administrator</td></tr>
+    <tr><th>In scope</th><td>Login and sessions, access control, messaging, tax and fine payments, documents, uploads, database</td></tr>
+    <tr><th>Out of scope</th><td>Windows and server software versions, owned by a platform team</td></tr>
+  </table>
+</section>
+
+<section class="card" id="chains">
+  <h2>Attack paths</h2>
+  <h3>From no account to server control</h3>
+  <ul class="flow">
+    <li>A single quote in the login form breaks the query, and an SQL injection logs in as <b>admin</b> without a password (V01)</li>
+    <li>Working credentials sit in HTML comments, and every account uses its username as its password (V04, V05)</li>
+    <li>A forgotten web shell, <code>/modules/player/shell.php</code>, linked from a public page, runs OS commands and leads to a reverse shell (V02)</li>
+    <li>The article upload accepts <code>backdoor.jpg.php</code> because the name contains "jpg", and the server runs it as PHP (V03)</li>
+  </ul>
+  <figure><img src="img/fig06.jpg" alt="SQL injection payload in the login form" loading="lazy"><figcaption>V01: the SQL injection payload <code>admin'--</code> in the login form.</figcaption></figure>
+  <h3>From data exposure to fraud</h3>
+  <ul class="flow">
+    <li>GoBuster finds a public <code>/backup/</code> folder with the SQL dump, its zip password is cracked with John the Ripper, and the unsalted MD5 hashes reverse in seconds (V06, V07)</li>
+    <li>Changing one number in the URL opens another user's inbox, including the administrator's (V08)</li>
+    <li>A resident marks invoices as paid by editing the payment request (V09)</li>
+    <li>An agent can issue a negative invoice, and paying it <i>adds</i> money to the resident's balance (V10)</li>
+  </ul>
+  <figure><img src="img/fig30.jpg" alt="Resident balance increasing after paying a negative invoice" loading="lazy"><figcaption>V10: paying a negative invoice increases the resident's balance.</figcaption></figure>
+</section>
+
+<section class="card" id="findings">
+  <h2>All 18 findings</h2>
+  <table>
+    <tr><th>ID</th><th>Finding</th><th>CWE</th><th>CVSS 4.0</th></tr>
+    <tr><td>V01</td><td>SQL injection on the login gives admin access</td><td>CWE-89</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V02</td><td>Remote code execution through a hidden web shell</td><td>CWE-78</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V03</td><td>Unrestricted file upload through article attachments</td><td>CWE-434</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V04</td><td>Account credentials visible in the page source</td><td>CWE-615</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V05</td><td>Default and shared passwords</td><td>CWE-1392</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V06</td><td>Database backup exposed in a public folder</td><td>CWE-530</td><td><span class="tag sev-h">High 8.7</span></td></tr>
+    <tr><td>V07</td><td>Passwords stored as unsalted MD5</td><td>CWE-916</td><td><span class="tag sev-h">High 8.7</span></td></tr>
+    <tr><td>V08</td><td>Private messages readable by changing an ID in the URL</td><td>CWE-639</td><td><span class="tag sev-h">High 7.1</span></td></tr>
+    <tr><td>V09</td><td>Invoices marked as paid without paying</td><td>CWE-840</td><td><span class="tag sev-h">High 7.1</span></td></tr>
+    <tr><td>V10</td><td>Invoice amount accepts negative values</td><td>CWE-20</td><td><span class="tag sev-h">High 7.1</span></td></tr>
+    <tr><td>V11</td><td>Stored cross-site scripting in messages</td><td>CWE-79</td><td><span class="tag sev-m">Medium 6.3</span></td></tr>
+    <tr><td>V12</td><td>No protection against login brute force</td><td>CWE-307</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V13</td><td>Username enumeration through forgotten login</td><td>CWE-204</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V14</td><td>CCTV password checked on the client side</td><td>CWE-602</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V15</td><td>Directory listing exposes application files</td><td>CWE-548</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V16</td><td>Application served over plain HTTP</td><td>CWE-319</td><td><span class="tag sev-m">Medium 6.0</span></td></tr>
+    <tr><td>V17</td><td>Verbose database errors disclose file paths</td><td>CWE-209</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V18</td><td>Outdated TinyMCE 3.x editor exposed</td><td>CWE-1104</td><td><span class="tag sev-m">Medium 5.1</span></td></tr>
+  </table>
+  <p><a href="#report" data-tab="report">Read every finding in full</a>, with reproduction steps and screenshots.</p>
+</section>
+
+<section class="card" id="fixes">
+  <h2>Fix first</h2>
+  <ul class="flow">
+    <li>Use parameterised queries for every database call</li>
+    <li>Delete <code>shell.php</code>, check the other modules for hidden scripts, and stop uploaded files from running</li>
+    <li>Validate uploads by content and true extension, against an allow-list</li>
+    <li>Remove credentials from the page source, change every default password and enforce a password policy</li>
+    <li>Take the backup out of the web root and hash passwords with bcrypt or Argon2id</li>
+    <li>Check ownership on the server for every message and invoice, and reject zero or negative amounts</li>
+  </ul>
+</section>
+
+<section class="card" id="tools">
+  <h2>Tools and method</h2>
+  <p>The team browsed every page and feature, followed each business flow end to end, mapped weaknesses with the CWE list and the OWASP testing guide, then tried to chain them.</p>
+  <table>
+    <tr><th>Kali Linux</th><td>Attack machine</td></tr>
+    <tr><th>GoBuster</th><td>Finding unauthenticated directories and files</td></tr>
+    <tr><th>Burp Suite</th><td>Intercepting traffic and brute-forcing the login</td></tr>
+    <tr><th>John the Ripper</th><td>Cracking the backup zip password</td></tr>
+    <tr><th>Metasploit</th><td>Reverse shell</td></tr>
+    <tr><th>Wireshark</th><td>Capturing unencrypted traffic</td></tr>
+    <tr><th>Browser DevTools</th><td>Reading page source and changing client-side controls</td></tr>
+  </table>
+</section>
+
+<section class="card" id="about">
+  <h2>About this audit</h2>
+  <p>Audit by <b>Alero Awani</b>, <b>Ege Goral</b> and <b>Nivesh Vemasani</b> for the Web Application Security course of the MSc Computer Security at EPITA, Paris (December 2026). e-commune is a training application, tested only on a lab virtual machine.</p>
+</section>
+</div>
+</div>
+
+<div class="grid pane" id="pane-report" hidden>
+<nav class="toc"><b>Table of contents</b>
+<a class="l2" href="#executive-summary">Executive Summary</a>
+<a class="l2" href="#discovery">Discovery</a>
+<a class="l3" href="#scope-and-rules-of-engagement">Scope and rules of engagement</a>
+<a class="l3" href="#methodology-and-toolkit">Methodology and toolkit</a>
+<a class="l3" href="#system-overview">System overview</a>
+<a class="l2" href="#vulnerabilities">Vulnerabilities</a>
+<a class="l3" href="#v01-sql-injection-at-the-home-page-gives-the-access-to-get-in-without-password">V01. SQL injection at the home page gives the access to get in without password</a>
+<a class="l3" href="#v02-remote-code-execution-through-a-hidden-web-shell">V02. Remote code execution through a hidden web shell</a>
+<a class="l3" href="#v03-unrestricted-file-upload-through-the-article-attachment">V03. Unrestricted file upload through the article attachment</a>
+<a class="l3" href="#v04-account-credentials-are-visible-in-the-source-code">V04. Account credentials are visible in the source code</a>
+<a class="l3" href="#v05-easy-shared-passwords-and-default-ones">V05. Easy shared passwords and default ones</a>
+<a class="l3" href="#v06-database-backup-exposed-in-a-public-folder">V06. Database backup exposed in a public folder</a>
+<a class="l3" href="#v07-storing-the-passwords-unsalted-in-md5-format">V07. Storing the passwords unsalted in MD5 format</a>
+<a class="l3" href="#v08-private-messages-readable-by-changing-a-number-in-the-url">V08. Private messages readable by changing a number in the URL</a>
+<a class="l3" href="#v09-residents-can-mark-invoices-as-paid-without-paying">V09. Residents can mark invoices as paid without paying</a>
+<a class="l3" href="#v10-invoice-amount-accepts-negative-values">V10. Invoice amount accepts negative values</a>
+<a class="l3" href="#v11-stored-cross-site-scripting-in-the-messaging-feature">V11. Stored cross-site scripting in the messaging feature</a>
+<a class="l3" href="#v12-no-protection-against-login-brute-force">V12. No protection against login brute force</a>
+<a class="l3" href="#v13-username-enumeration-through-the-forgotten-login-feature">V13. Username enumeration through the forgotten-login feature</a>
+<a class="l3" href="#v14-cctv-password-is-shown-on-the-client-side">V14. CCTV password is shown on the client side</a>
+<a class="l3" href="#v15-directory-listing-exposes-application-files">V15. Directory listing exposes application files</a>
+<a class="l3" href="#v16-application-served-over-unencrypted-http">V16. Application served over unencrypted HTTP</a>
+<a class="l3" href="#v17-verbose-database-errors-disclose-the-stack-and-file-paths">V17. Verbose database errors disclose the stack and file paths</a>
+<a class="l3" href="#v18-outdated-third-party-editor-exposed-tinymce-3-x">V18. Outdated third-party editor exposed (TinyMCE 3.x)</a>
+</nav>
+<div class="card report">
+<h2 id="executive-summary">Executive Summary</h2>
+<p>The e-commune website was thoroughly accessed by the team of 3 Security analysts. E-commune is a web portal where residents can pay taxes, request documents and send messages. Council staff known as the agents can process these requests and manage invoices. Then the administrator manages the entire site and has the highest level of permissions.</p>
+<p>The primary objective was to assess how secure the web application is. To achieve this, the team examined the business logic, the handling of credentials, the storage of sensitive data, and the overall quality of the codebase.</p>
+<p>Eighteen vulnerabilities were discovered in this assessment and the summary is shown in this chart below separated into Critical, High and Medium vulnerabilities so that the remediation team knows where to start off from when tackling these vulnerabilities.</p>
+<figure><img src="img/fig01.jpg" loading="lazy" alt="Figure 1: The eighteen findings grouped by CVSS 4.0 severity: 5 critical, 5 high, and 8 medium."><figcaption>Figure 1: The eighteen findings grouped by CVSS 4.0 severity: 5 critical, 5 high, and 8 medium.</figcaption></figure>
+<p>Five critical vulnerabilities allow full takeover of the application and server without credentials including SQL injection on the login, a hidden web shell, an unrestricted file upload, hardcoded passwords in the page source, and default passwords on every account.</p>
+<p>Five high severity vulnerabilities expose resident data and enable financial fraud. Anyone can download the full database backup, and its unsalted MD5 hashes reverse in seconds. One resident can read another account&#x27;s private messages, including the administrator&#x27;s. The payment flow lets a resident clear invoices without paying, and an agent can issue negative invoices that credit a balance to mint unlimited funds.</p>
+<p>Eight medium vulnerabilities weaken the application&#x27;s defenses. Stored scripts in a message run in the reader&#x27;s browser and can hijack an agent&#x27;s or the administrator&#x27;s session. The login accepts unlimited attempts with no brute-force protection, and the forgotten-login feature confirms which usernames exist. The CCTV page checks its password only in the browser, folders without an index page list their contents, all traffic travels over unencrypted HTTP, and raw database errors expose the server&#x27;s internal paths. The bundled TinyMCE 3.3.6 editor is unmaintained and carries known cross-site scripting flaws.</p>
+<p>Overall, this assessment shows e-commune is not ready for deployment. The team should resolve the critical and high severity issues first to protect resident data and council funds.</p>
+<h2 id="discovery">Discovery</h2>
+<p>The target is e-commune, a PHP web application that runs on a Windows lab virtual machine using an EasyPHP bundle (Apache, MySQL, and PHP). The scope covers the web application and its database, this includes the web pages, the login, the features and the MYSQL database.</p>
+<p>The Windows operating system and the server software versions were not part of the scope, since they are owned by a platform team.</p>
+<p>This assessment examined how users log in and how the application manages sessions, the access controls and whether one user can access another user&#x27;s data. It tested core features including the messaging system and the tax and fine payment module. It also reviewed the codebase, the security of third-party software bundled in the application modules, and the data stored in the database</p>
+<p>There are four major roles in the application including: visitor (not logged in), chef (a resident), agent (a council employee), and admin (the site owner).</p>
+<h3 id="scope-and-rules-of-engagement">Scope and rules of engagement</h3>
+<p><b>Test accounts:</b></p>
+<table><tr><th><b>Role</b></th><th><b>Username</b></th><th><b>Password</b></th></tr><tr><td>Administrator</td><td>admin</td><td>admin</td></tr><tr><td>Agent (council staff)</td><td>agent</td><td>agent</td></tr><tr><td>Resident (chef de famille)</td><td>chef</td><td>chef</td></tr></table>
+<h3 id="methodology-and-toolkit">Methodology and toolkit</h3>
+<p>This is a grey-box test because the team was given partial information about the application like the login details listed above. To carry this test the team focused on doing the following:</p>
+<ul><li>Getting familiar with the application by browsing every page, clicking on every feature and reading the page source.</li><li>Testing the business logic by following each feature end to end to find flaws in how payments, requests, and data flow between residents, agents, and the administrator.</li><li>Identifying weaknesses using the Common Weakness Enumeration (CWE) list and the OWASP testing guide.</li><li>Exploiting these weaknesses and showing the business impact.</li><li>Checking whether confirmed weaknesses can be chained together by an attacker to escalate access or cause further damage.</li></ul>
+<table><tr><th><b>Tool</b></th><th><b>Use</b></th></tr><tr><td>Kali Linux</td><td>Primary attack machine used to run all the testing tools</td></tr><tr><td>GoBuster</td><td>Used to discover directories and files that are accessible without authentication</td></tr><tr><td>John the Ripper</td><td>Crack the password on the database backup zip</td></tr><tr><td>Burp Suite</td><td>Intercept traffic, brute force login form and test for rate limiting</td></tr><tr><td>vinetto</td><td>Extract photos from Windows thumbnail cache</td></tr><tr><td>Wireshark</td><td>Capture unencrypted network traffic</td></tr><tr><td>Browser DevTools</td><td>Inspect page source, modify client-side controls</td></tr><tr><td>Metasploit</td><td>Create reverse shell</td></tr></table>
+<h3 id="system-overview">System overview</h3>
+<p>Here is a breakdown of some of the features and modules of the application that comprises it’s overall attack surface:</p>
+<p><b>Modules:</b></p>
+<ul><li><b>Messages</b>: an internal inbox where residents and agents send and receive messages with file attachments.</li><li><b>Player</b>: a media player module containing a hidden script (shell.php)</li><li><b>CCTV</b>: a live camera feed page protected by a password prompt.</li><li><b>Galerie (document gallery)</b>: a page displaying uploaded photos and documents.</li><li><b>Elus (elected members)</b>: a public page listing council members with their photos.</li><li><b>Carte (map)</b>: a resident search tool that plots results on a map.</li><li><b>Actualite (news)</b>: public news articles about local events.</li></ul>
+<p><b>Features:</b></p>
+<ul><li><b>Commander documents</b>: residents request official documents such as birth and marriage certificates.</li><li><b>Impots et amendes (taxes and fines)</b>: residents view invoices created by agents and pay them from a balance (Solde).</li><li><b>Administration</b>: site management, user creation, and article publishing (admin only).</li><li><b>Login and authentication</b>: the login form, password recovery, and session handling.</li></ul>
+<p><b>Third-party components:</b></p>
+<ul><li><b>TinyMCE</b>: a bundled rich-text editor used for composing messages and articles.</li></ul>
+<p>The data is held in a MySQL database accessed through PHP.</p>
+<h2 id="vulnerabilities">Vulnerabilities</h2>
+<p>Each vulnerability is presented with a description, a severity rating using CVSS 4.0 and its corresponding CWE classification, the steps required to reproduce the exploitation, the recommended remediation with references, and the potential business impact.</p>
+<h3 id="v01-sql-injection-at-the-home-page-gives-the-access-to-get-in-without-password">V01. SQL injection at the home page gives the access to get in without password</h3>
+<p><b>CWE: </b>CWE-89 Used the SQL commands to get access without having the password</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N - Critical (9.3)</p>
+<p><b>Description</b></p>
+<p>The website can be get accessed without having access at all with the password which means with some of SQL knowledge you can enter to the web server. There is no restriction for the password usage so which means can be accessed without knowing the password. Everyone also can get to the admins access.</p>
+<p><b>Exploitation</b></p>
+<ul><li>First check is done to see if the field is injectable in the first place by using a single quote “ ’ ”. When this was done the query broke and returned a raw MySQL error that printed the full path to login.php on the server. This error means that the query is not being escaped and so the field is injectable.</li><li>Then try with double quote “ “ “, this time the query does not break and the page returns normal authentication failure (echec d’authentification) and it is confirmed that the application uses single quotes for it’s SQL query.</li><li>Then exploiting with this command admin&#x27;-- - with anything in password. It is gaining access admin without the right password.</li></ul>
+<p>Sql injection was also tested for the Creer facture (create invoice) form. Here the application cleanly escaped the single quote with a backslash. This means the developer used input sanitation for that form but not for the login form. This shows inconsistency in the code.</p>
+<figure><img src="img/fig02.jpg" loading="lazy" alt="Figure V01a: Single quote check to see if field is injectable"><figcaption>Figure V01a: Single quote check to see if field is injectable</figcaption></figure>
+<figure><img src="img/fig03.jpg" loading="lazy" alt="Figure V01b: raw error disclosing server path proving the query is not being escaped and this field is injectable"><figcaption>Figure V01b: raw error disclosing server path proving the query is not being escaped and this field is injectable</figcaption></figure>
+<figure><img src="img/fig04.jpg" loading="lazy" alt="Figure V01c:  Where its written ‘ “ ‘ symbol"><figcaption>Figure V01c:  Where its written ‘ “ ‘ symbol</figcaption></figure>
+<figure><img src="img/fig05.jpg" loading="lazy" alt="Figure V01d: normal authentication error confirming single quotes can be used for exploitation"><figcaption>Figure V01d: normal authentication error confirming single quotes can be used for exploitation</figcaption></figure>
+<figure><img src="img/fig06.jpg" loading="lazy" alt="Figure V01e: exploiting the admin access"><figcaption>Figure V01e: exploiting the admin access</figcaption></figure>
+<figure><img src="img/fig07.jpg" loading="lazy" alt="Figure V01f: Logged in as admin with full access to the site"><figcaption>Figure V01f: Logged in as admin with full access to the site</figcaption></figure>
+<figure><img src="img/fig08.jpg" loading="lazy" alt="Figure V01g: Single quote properly escaped with backslash in Creer facture form"><figcaption>Figure V01g: Single quote properly escaped with backslash in Creer facture form</figcaption></figure>
+<p><b>Impact:</b> An attacker with no credentials can gain full administrator access to the application and have highest permissions with this application.</p>
+<p><b>Remediation</b></p>
+<p>Use parameterised queries for every database call so that any other injected input will not be treated as part of the SQL command. Also never build queries by joining strings.</p>
+<p><b>References</b></p>
+<ul><li>OWASP SQL Injection Prevention Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html</a></li><li>PHP Official Documentation on PDO Prepared Statements: <a href="https://www.php.net/manual/en/pdo.prepared-statements.php">https://www.php.net/manual/en/pdo.prepared-statements.php</a></li><li>PHP Official Documentation on MySQLi Prepared Statements: <a href="https://www.php.net/manual/en/mysqli.prepare.php">https://www.php.net/manual/en/mysqli.prepare.php</a></li></ul>
+<h3 id="v02-remote-code-execution-through-a-hidden-web-shell">V02. Remote code execution through a hidden web shell</h3>
+<p><b>CWE: </b>CWE-78 (Improper Neutralization of Special Elements used in an OS Command). Related: CWE-912 (Hidden Functionality), CWE-602 (Client-Side Enforcement of Server-Side Security), CWE-425 (Direct Request / Forced Browsing) because the there is no proper authorization for all the files.</p>
+<p><b>CVSS 4.0: </b>CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N - Critical (9.3)</p>
+<p><b>Description</b></p>
+<p>There was a hidden shell.php that was found when the source code of one of the pages was checked. This script runs OS commands. An attacker who finds this can run commands to get information about the host and also create a reverse shell. An additional vulnerability to this is that that the initial max input size of the command box is set but this can be changed on the client side and allow the attacker input longer commands.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Go to the Carte page as a visitor user (not logged in) and inspect the source code to find the path to the script.</li><li>Go to /modules/player/shell.php. It is very strange that the folder /modules/player/ returns an Access Denied page, but the file inside it is still reachable. Fig V02b</li><li>There’s a command box on the page. Enter a simple command first like “ver” and the host server returns the output (Fig V02c).</li><li>There’s a max limit of 3 characters, but this was only implemented on the client side. Use the browser inspect and increase this maxlength and try a longer command like ipconfig( Fig V02d).</li><li>The attacker can go further and create a reverse shell maybe using Metasploit for example and get full control over the server (Fig V02e, Fig V02f).</li></ul>
+<figure><img src="img/fig09.jpg" loading="lazy" alt="Figure V02a: The /modules/player/shell.php found after viewing source code on the carte page"><figcaption>Figure V02a: The /modules/player/shell.php found after viewing source code on the carte page</figcaption></figure>
+<figure><img src="img/fig10.jpg" loading="lazy" alt=""></figure>
+<figure><img src="img/fig11.jpg" loading="lazy" alt="Figure V02c: run ver command in the command box"><figcaption>Figure V02c: run ver command in the command box</figcaption></figure>
+<figure><img src="img/fig12.jpg" loading="lazy" alt="Figure V02d: Change Max length and run ipconfig in the command box"><figcaption>Figure V02d: Change Max length and run ipconfig in the command box</figcaption></figure>
+<figure><img src="img/fig13.jpg" loading="lazy" alt=""></figure>
+<figure><img src="img/fig14.jpg" loading="lazy" alt=""></figure>
+<p><b>Impact:</b> An attacker with no credentials can execute commands on the server and then escalate to a full reverse shell.</p>
+<p><b>Remediation</b></p>
+<p>Remove the shell script from the server immediately. Check all the modules for any hidden scripts. Restrict write access to the web directories so that uploaded files cannot be executed.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Web Shell Detection and Response: <a href="https://owasp.org/www-community/attacks/Web_Shell">https://owasp.org/www-community/attacks/Web_Shell</a></li><li>OWASP File Upload Security Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html</a></li><li>Apache directory access control documentation: <a href="https://httpd.apache.org/docs/2.4/howto/access.html">https://httpd.apache.org/docs/2.4/howto/access.html</a></li></ul>
+<h3 id="v03-unrestricted-file-upload-through-the-article-attachment">V03. Unrestricted file upload through the article attachment</h3>
+<p><b>CWE:</b> CWE-434 (Unrestricted Upload of File with Dangerous Type). Related: CWE-183 (Permissive List of Allowed Inputs), CWE-78 (Improper Neutralization of Special Elements used in an OS Command).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N - Critical (9.3)</p>
+<p>Note: This score assumes that the attacker first gains admin access through V01 (SQL injection on login) and then does a chain to get access to this upload feature because upload can only be done by admin.</p>
+<p><b>Description</b></p>
+<p>The admin can upload articles and is allowed to upload images as an attachment. The image upload box is supposed to accept only JPEG images but the current implementation actually only checks for the string “jpg” in the filename and doesn’t actually check the real file extension.</p>
+<p>This file “backdoor.jpg.php” with double extensions can bypass the filter, then it is saved on the server and run as a PHP file, which gives a web shell and command execution on the server.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Log in as admin through the SQL injection bypass (V01).</li><li>Take a PHP web shell from the Kali and rename it so the name contains jpg before .php, such as backdoor.jpg.php.</li><li>Create an article and attach this file. The filter will see jpg in the name and accept it, even though the real extension is .php. (Figv03a)</li><li>Open the published article to see the attachment link.</li><li>Click on the link and it takes you to where the file is located at /admin/upload. Currently it shows just the usage message confirming it executed as php file.</li></ul>
+<figure><img src="img/fig15.jpg" loading="lazy" alt="Figure V03a: Attach backdoor.jpg.php during article uplaod. The upload accepts it because the name contains jpg, even though the real final extension is .php."><figcaption>Figure V03a: Attach backdoor.jpg.php during article uplaod. The upload accepts it because the name contains jpg, even though the real final extension is .php.</figcaption></figure>
+<figure><img src="img/fig16.jpg" loading="lazy" alt="Figure V03b: the published article showing the uploaded file as the New image attachment link."><figcaption>Figure V03b: the published article showing the uploaded file as the New image attachment link.</figcaption></figure>
+<figure><img src="img/fig17.jpg" loading="lazy" alt="Figure V03c: browsing to the attachment at /admin/upload/backdoor.jpg.php runs it as PHP and returns the simple-backdoor usage message."><figcaption>Figure V03c: browsing to the attachment at /admin/upload/backdoor.jpg.php runs it as PHP and returns the simple-backdoor usage message.</figcaption></figure>
+<p><b>Remediation</b></p>
+<p>Validate uploads by the real file content and the true final extension, not a substring of the name. Be sure to allow only an explicit list of image extensions, store uploads outside the web root or where scripts cannot run, and rename files on upload.</p>
+<p><b>Impact:</b> An attacker can upload and execute a malicious PHP script on the server by disguising it with a double extension.</p>
+<p><b>References</b></p>
+<ul><li>OWASP File Upload Security Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html</a></li><li>Acunetix guide on file upload bypass techniques: <a href="https://www.acunetix.com/websitesecurity/upload-forms-threat">https://www.acunetix.com/websitesecurity/upload-forms-threat</a></li></ul>
+<h3 id="v04-account-credentials-are-visible-in-the-source-code">V04. Account credentials are visible in the source code</h3>
+<p><b>CWE: </b>CWE-615 sensitive info written in the comments Related: CWE-798 using the sensitive info written in the source code page</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N - Critical (9.3)</p>
+<p><b>Description</b></p>
+<p>When opening the html source code of the page in the other window it can be very visible of their names (users) and their passwords with very open view. Anyone familiar with html can get access to this page and see the sensitive info from workers, admin, agent,...</p>
+<p><b>Exploitation</b></p>
+<ul><li>Opening the home page of the site then right clicking with your mouse and view page source.</li><li>Read the whole block code details and see where it can be visible the admin, agent, chef, users and their passwords.</li><li>Use this info that gathered and get access with them.</li></ul>
+<figure><img src="img/fig18.jpg" loading="lazy" alt="Figure V04a: sensitive info found"><figcaption>Figure V04a: sensitive info found</figcaption></figure>
+<p><b>Impact:</b> An attacker can get these working credentials simply by viewing the page source code and get access to user accounts and all their data.</p>
+<p><b>Remediation</b></p>
+<p>Need to remove these comments in the source page, it shouldnt be visible to anyone from the viewer or customer side at all.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Hardcoded Password Vulnerability: <a href="https://owasp.org/www-community/vulnerabilities/Password_Management_Hardcoded_Password">https://owasp.org/www-community/vulnerabilities/Password_Management_Hardcoded_Password</a></li><li>OWASP Authentication Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html</a></li><li>CWE-798 Remediation Guide (with practical steps): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-798">https://dipsylala.github.io/FlawFixingGuidance/CWE-798</a></li></ul>
+<h3 id="v05-easy-shared-passwords-and-default-ones">V05. Easy shared passwords and default ones</h3>
+<p><b>CWE: </b>CWE-1392 Use of Default Credentials Related: CWE-521 easy passwords requirements</p>
+<p><b>CVSS 4.0: </b>CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N - Critical (9.3)</p>
+<p><b>Description</b></p>
+<p>This website using very easy to guess or find the password such admin and admin or chef and chef. Hacker would try these values first in his view and he can see it very easy to gather. With dictionary attack it would end up in seconds to find this password and user</p>
+<p><b>Exploitation</b></p>
+<ul><li>Open the home login page</li><li>Entering there admin and admin for the both places</li><li>Getting access as admin in the page</li></ul>
+<p><b>Impact:</b> Every account on the application uses the username as the password, making them very easy to guess by the attacker.  The attacker can get access to all accounts and get sensitive data of users.</p>
+<p><b>Remediation</b></p>
+<ul><li>Change all default passwords immediately and ensure no account uses the username as its password.</li><li>Need to force and inform user to use better and harder password which would be different from the user name, with numbers, big/small letters, special chars.</li><li>Implement a server-side password policy that enforces minimum length (at least 12 characters), a mix of uppercase and lowercase letters, numbers, and special characters, and rejects passwords that match the username.</li><li>Validate password strength on the server side, not just in the browser, so the rules cannot be bypassed by modifying the form.</li></ul>
+<p><b>References</b></p>
+<ul><li>OWASP Authentication Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html</a></li><li>CISA Alert on Eliminating Default Passwords: <a href="https://www.cisa.gov/sites/default/files/2023-12/SbD-Alert-How-Software-Manufacturers-Can-Protect-Customers-by-Eliminating-Default-Passwords-508c_0.pdf">https://www.cisa.gov/sites/default/files/2023-12/SbD-Alert-How-Software-Manufacturers-Can-Protect-Customers-by-Eliminating-Default-Passwords-508c_0.pdf</a></li></ul>
+<h3 id="v06-database-backup-exposed-in-a-public-folder">V06. Database backup exposed in a public folder</h3>
+<p><b>CWE: </b>CWE-530 visibility of backup in the not allowed place Related: CWE-538 sensitive info in the third party vision, CWE-521 easy passwords requirements</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N - High (8.7)</p>
+<p><b>Description</b></p>
+<p>A full database backup is stored in a public /backup/ folder. Whole DB is stored in a public vision which can get downloaded, seen and done anything with these quantities of sensitive info. It’s a password protected zip can get cracked very easily.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Using GoBuster from kali linux (remotely) and it revealed information about the /admin and /backup/ folders.</li><li>Searching there backup section and finding the sql file of the web server which can be downloaded.</li><li>This Zip file was password protected but the password was easily cracked using John the Ripper.</li><li>Opening SQL dump and it contains every login, passwords info there stored.</li></ul>
+<figure><img src="img/fig19.jpg" loading="lazy" alt="Figure V06a: GoBuster scanning the webserver to find existing paths"><figcaption>Figure V06a: GoBuster scanning the webserver to find existing paths</figcaption></figure>
+<figure><img src="img/fig20.jpg" loading="lazy" alt="Figure V06b: /backup/ exposing the SQL dump"><figcaption>Figure V06b: /backup/ exposing the SQL dump</figcaption></figure>
+<figure><img src="img/fig21.jpg" loading="lazy" alt="Figure V06c: zip file is protected with password"><figcaption>Figure V06c: zip file is protected with password</figcaption></figure>
+<figure><img src="img/fig22.jpg" loading="lazy" alt="Figure V06d: recover the password for the zip file using brute force"><figcaption>Figure V06d: recover the password for the zip file using brute force</figcaption></figure>
+<p><b>Impact:</b> An attacker can download the entire database without authentication, exposing all resident personal data, login credentials, messages, financial records, and invoices.</p>
+<p><b>Remediation</b></p>
+<p>Not storing these informations in the web. Need to get these info restricted from the public vision. Protecting the files with better and stronger passwords.</p>
+<p><b>References</b></p>
+<ul><li>CWE-530 Remediation Guide (step-by-step fix): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-530/">https://dipsylala.github.io/FlawFixingGuidance/CWE-530/</a></li><li>OWASP Testing Guide on Backup and Unreferenced Files: <a href="https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information">https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information</a></li><li>StackHawk Backup File Disclosure Remediation: <a href="https://docs.stackhawk.com/vulnerabilities/10095/">https://docs.stackhawk.com/vulnerabilities/10095/</a></li></ul>
+<h3 id="v07-storing-the-passwords-unsalted-in-md5-format">V07. Storing the passwords unsalted in MD5 format</h3>
+<p><b>CWE: </b>CWE-916 hashing the passwords not in the proper way, Related: CWE-759 hashing without the salt</p>
+<p><b>CVSS 4.0: </b>CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N - High (8.7)</p>
+<p><b>Description</b></p>
+<p>As it can be visible in the screenshots below. The passwords are hashed without the salt which means same passwords would have the same hash and can get cracked very quickly from the attacker side. And he can get to DB where he can get full control of web server and user information.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Opening the SQL dump, copy paste of hash of passwords .</li><li>Using online or offline hash tools to crack these hashes.</li><li>Repeat for the other users and getting access, passwords of them</li></ul>
+<figure><img src="img/fig23.jpg" loading="lazy" alt="Figure V07a: unsalted hash values"><figcaption>Figure V07a: unsalted hash values</figcaption></figure>
+<p><b>Impact:</b>  An attacker can easily get these passwords in plaintext and compromise all user accounts.</p>
+<p><b>Remediation</b></p>
+<p>Store passwords with a slow, salted password hashing function such as bcrypt or Argon2id. Re-hash all existing passwords on next login and force a password reset for accounts with weak values.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Password Storage Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html</a></li><li>PHP password_hash() documentation (supports bcrypt and Argon2): <a href="https://www.php.net/manual/en/function.password-hash.php">https://www.php.net/manual/en/function.password-hash.php</a></li><li>PHP password algorithm constants (bcrypt, Argon2i, Argon2id): <a href="https://php.net/manual/en/password.constants">https://php.net/manual/en/password.constants</a></li></ul>
+<h3 id="v08-private-messages-readable-by-changing-a-number-in-the-url">V08. Private messages readable by changing a number in the URL</h3>
+<p><b>CWE: </b>CWE-639 (Authorization Bypass Through User-Controlled Key), also known as Insecure Direct Object Reference (IDOR).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N - High (7.1)</p>
+<p><b>Description</b></p>
+<p>In the URL of the received messages page, there is an id_user parameter there. The application currently does not check if a mailbox is being accessed by the owner who is logged in. So any logged in user can read another users messages just by changing this Id. For example, the chef user can get access to the admins messages.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Log in as the resident account (chef) and open the received messages page. The URL contains id_user.</li><li>Change id_user to another number such as 1 for the administrator.</li><li>The admins messages will be shown here even if the current user logged in is the chef.</li></ul>
+<figure><img src="img/fig24.jpg" loading="lazy" alt="Figure V08a: Logged in as chef with no messages showing"><figcaption>Figure V08a: Logged in as chef with no messages showing</figcaption></figure>
+<figure><img src="img/fig25.jpg" loading="lazy" alt="Figure V08b: Change id from 8 to 1 and have access to admins messages still logged in as chef"><figcaption>Figure V08b: Change id from 8 to 1 and have access to admins messages still logged in as chef</figcaption></figure>
+<p><b>Impact:</b> Anyone can read the private messages of other users and get access to personal data. This means they can also read administrative messages that can contain sensitive and confidential information.</p>
+<p><b>Remediation</b></p>
+<p>On every request for a message or mailbox, check on the server that the logged-in account owns the requested resource before returning it. Make use of session identity rather than using id_user in the Url.</p>
+<p><b>References</b></p>
+<ul><li>OWASP IDOR Prevention Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html</a></li><li>CWE-639 Remediation Guide (with code examples): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-639">https://dipsylala.github.io/FlawFixingGuidance/CWE-639</a></li><li>Mozilla Developer Guide on IDOR (includes PHP vulnerable vs fixed examples): <a href="https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/IDOR">https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/IDOR</a></li></ul>
+<h3 id="v09-residents-can-mark-invoices-as-paid-without-paying">V09. Residents can mark invoices as paid without paying</h3>
+<p><b>CWE: </b>CWE-840 (Business Logic Errors). Related: CWE-602 (Client-Side Enforcement of Server-Side Security). CWE-472 (External Control of Assumed-Immutable Web Parameter)</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N - High (7.1)</p>
+<p><b>Description</b></p>
+<p>In the impots et amendes section, this is where a user is supposed to pay their takes and fines. But they can bypass this by making changes to the URL parameters and mark their tax as paid without having enough money in their accounts.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Login as admin and send an invoice to chef.</li><li>Log in as the chef and open Impots et amendes and open the last sent invoice.</li><li>Click pay but go to the URL and modify the parameter by changing montant to 0. “action2=payer&amp;numero=1123&amp;montant=0&amp;val=1”.</li><li>Now the server will mark the invoice as Payee without checking the balance.</li></ul>
+<figure><img src="img/fig26.jpg" loading="lazy" alt="Figure V09a: invoice 1123 created by the admin"><figcaption>Figure V09a: invoice 1123 created by the admin</figcaption></figure>
+<figure><img src="img/fig27.jpg" loading="lazy" alt="Figure V09b: Invoice marked as paid after tampering with the input"><figcaption>Figure V09b: Invoice marked as paid after tampering with the input</figcaption></figure>
+<p><b>Impact:</b> A resident can clear any of their invoices without making a real payment by directly modifying the payment URL. This means the integrity of the entire billing system is compromised and there is no way to distinguish legitimate payments from fraudulent ones. This can cost the council revenue.</p>
+<p><b>Remediation</b></p>
+<p>Try to integrate a trusted third party payment gateway like stripe or paypal. Handling the payment logic in the server is also a good second choice but all payments need to be strictly validated. Reject negative and zero amounts. Never allow a URL parameter or form field to directly mark an invoice as paid.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Payment Gateway Integration Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Third_Party_Payment_Gateway_Integration_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Third_Party_Payment_Gateway_Integration_Cheat_Sheet.html</a></li><li>OWASP Transaction Authorization Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html</a></li><li>OWASP Testing for Payment Functionality: <a href="https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/10-Test-Payment-Functionality">https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/10-Test-Payment-Functionality</a></li></ul>
+<h3 id="v10-invoice-amount-accepts-negative-values">V10. Invoice amount accepts negative values</h3>
+<p><b>CWE: </b>CWE-20 (Improper Input Validation). Related: CWE-840 (Business Logic Errors).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N - High (7.1)</p>
+<p><b>Description</b></p>
+<p>There is no validation in the invoice creation form that checks if an amount is negative. Who knows how an attacker might decide to exploit this. If the attacker gets access to both the agent and chef accounts, they can mint cash. The agent can create an invoice with a negative amount and send to the chef, when the chef pays the negative invoice, the system will add to the chefs balance instead of deducting. This attack is also reproducible directly through the URL by adding &amp;montant=-10000&amp;val=1 to the payment request.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Log in as agent and open Impots et amendes, then Create a new invoice with the negative amount and assign it to the chef resident(Fig V10a).</li><li>Login as chef and view the negative invoice. Take note of the initial sold amount, it is currently at 1252 (Fig V10b).</li><li>Proceed to pay the invoice and the Solde amount moves up to 11252, increasing the chefs total balance. (Fig V10c)</li></ul>
+<figure><img src="img/fig28.jpg" loading="lazy" alt="Figure V10a: Create the invoice with the negative amount"><figcaption>Figure V10a: Create the invoice with the negative amount</figcaption></figure>
+<figure><img src="img/fig29.jpg" loading="lazy" alt="Figure V10b: Negative invoice on the Chefs account"><figcaption>Figure V10b: Negative invoice on the Chefs account</figcaption></figure>
+<figure><img src="img/fig30.jpg" loading="lazy" alt="Figure V10c: chef pays the invoice and balance increases"><figcaption>Figure V10c: chef pays the invoice and balance increases</figcaption></figure>
+<p><b>Impact:</b> An attacker can mint unlimited funds into any resident&#x27;s account by creating invoices with negative amounts and paying them.</p>
+<p><b>Remediation</b></p>
+<p>Reject negative and zero values and enforce a reasonable range on the server side code. Log all balance changes with timestamps, user IDs, and the original invoice details so that fraudulent transactions can be detected and audited.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Input Validation Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html</a></li><li>OWASP Testing for Business Logic Data Validation: <a href="https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/10-Business_Logic_Testing/01-Test_Business_Logic_Data_Validation">https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/10-Business_Logic_Testing/01-Test_Business_Logic_Data_Validation</a></li><li>Cobalt guide on validating user input (includes negative quantity attack example): <a href="https://cobalt.io/blog/secure-software-best-practices-validate-user-input">https://cobalt.io/blog/secure-software-best-practices-validate-user-input</a></li></ul>
+<h3 id="v11-stored-cross-site-scripting-in-the-messaging-feature">V11. Stored cross-site scripting in the messaging feature</h3>
+<p><b>CWE: </b>CWE-79 (Improper Neutralization of Input During Web Page Generation).</p>
+<p><b>CVSS 4.0: </b>CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:H/SI:H/SA:N - Medium (6.3)</p>
+<p><b>Description</b></p>
+<p>When a message is sent, there can be added scripts like from javascript and when the receiver gets the message, he will be affected by whatever script was written there and the user can get the data stolen because of these scripts</p>
+<p><b>Exploitation</b></p>
+<ul><li>Logging in as a user like chef for example. Message to someone like admin then while writing the message using the scripts from javascript and send it.</li><li>Then log out and log in as the admin, looking at the message which is received.</li><li>After the message was open, it runs quickly the script whatever was written there.</li></ul>
+<figure><img src="img/fig31.jpg" loading="lazy" alt="Figure V11a: User sends the message scripted to the admin"><figcaption>Figure V11a: User sends the message scripted to the admin</figcaption></figure>
+<figure><img src="img/fig32.jpg" loading="lazy" alt="Figure V11b: Admin gets the scripted ran"><figcaption>Figure V11b: Admin gets the scripted ran</figcaption></figure>
+<p><b>Impact:</b> By targeting the administrator or an agent, the attacker can steal their session cookie and impersonate them, gaining full access to their account without needing their credentials.</p>
+<p><b>Remediation</b></p>
+<p>Blocking user to write the scripts, use a security policy of content and limiting what is written there can be allowed.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Cross Site Scripting Prevention Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html</a></li><li>CWE-79 PHP Remediation Guide (with vulnerable vs fixed code examples): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-79/php/">https://dipsylala.github.io/FlawFixingGuidance/CWE-79/php/</a></li><li>PHP htmlspecialchars() documentation: <a href="https://www.php.net/manual/en/function.htmlspecialchars.php">https://www.php.net/manual/en/function.htmlspecialchars.php</a></li></ul>
+<h3 id="v12-no-protection-against-login-brute-force">V12. No protection against login brute force</h3>
+<p><b>CWE: </b>CWE-307 (Improper Restriction of Excessive Authentication Attempts).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.9)</p>
+<p><b>Description</b></p>
+<p>There’s no rate limit  or account lockout on the login form implemented and so an attacker can attempt bruteforce many times until it works..</p>
+<p><b>Exploitation</b></p>
+<ul><li>Go to the login page then start Burp,</li><li>Capture the login POST request to login.php, which carries the login and pass fields.</li><li>Send it to Burp Intruder and try with multiple passwords or a wordlist.</li></ul>
+<figure><img src="img/fig33.jpg" loading="lazy" alt="Figure V12a: Burp intruder set to try with many passwords"><figcaption>Figure V12a: Burp intruder set to try with many passwords</figcaption></figure>
+<figure><img src="img/fig34.jpg" loading="lazy" alt="Figure V12b: all attempts run and the main password “welcome” is found"><figcaption>Figure V12b: all attempts run and the main password “welcome” is found</figcaption></figure>
+<p><b>Impact:</b></p>
+<p>The attacker can easily get access to user accounts through unlimited login attempts using automated tools like Burp Suite.</p>
+<p><b>Remediation</b></p>
+<p>Add rate limiting and a short increasing delay after failed attempts, and present a CAPTCHA after several failures. Avoid hard account lockout, which lets an attacker lock any account. Log and alert on repeated failures.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Blocking Brute Force Attacks: <a href="https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks">https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks</a></li><li>OWASP Testing for Weak Lock Out Mechanism: <a href="https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/03-Testing_for_Weak_Lock_Out_Mechanism">https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/04-Authentication_Testing/03-Testing_for_Weak_Lock_Out_Mechanism</a></li><li>Codepath PHP rate limiting implementation with throttle example: <a href="https://guides.codepath.org/websecurity/Throttling">https://guides.codepath.org/websecurity/Throttling</a></li></ul>
+<h3 id="v13-username-enumeration-through-the-forgotten-login-feature">V13. Username enumeration through the forgotten-login feature</h3>
+<p><b>CWE: </b>CWE-204 (Observable Response Discrepancy).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.9)</p>
+<p><b>Description</b></p>
+<p>The forgotten-login feature replies differently for a name that exists and one that does not. This lets an attacker confirm which usernames are valid before attacking passwords, which makes a brute force far more efficient.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Open the forgotten-login feature (the ? page).</li><li>Enter a name that does not exist. The reply says it does not exist.</li><li>Enter a known name such as chef. The reply confirms it exists.</li></ul>
+<figure><img src="img/fig35.jpg" loading="lazy" alt="Figure V13a: the forgot-login feature confirming that the admin account exists."><figcaption>Figure V13a: the forgot-login feature confirming that the admin account exists. </figcaption></figure>
+<p><b>Impact:</b> An attacker can use this to build a list of valid accounts before launching a targeted brute-force attack significantly reducing the number of attempts needed.</p>
+<p><b>Remediation</b></p>
+<p>Return the same neutral message for every request, whether or not the name exists. If a reminder is needed, send it to the registered email instead of confirming the name on screen.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Testing for Account Enumeration: <a href="https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account">https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account</a></li><li>OWASP Authentication Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html</a></li><li>CWE-204 Observable Response Discrepancy: <a href="https://cwe.mitre.org/data/definitions/204.html">https://cwe.mitre.org/data/definitions/204.html</a></li></ul>
+<h3 id="v14-cctv-password-is-shown-on-the-client-side">V14. CCTV password is shown on the client side</h3>
+<p><b>CWE: </b>CWE-602 client side enforcement of server side security, Related: CWE-798 Using the sensitive info written in the source code.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.9)</p>
+<p><b>Description</b></p>
+<p>In the CCTV page opening the whole html code and looking for script parts, searching for the password which is hidden with ROT13 format which can be cracked. Then getting access to this page.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Opening the page and his html code, finding the password, cracking it then entering to website</li><li>Then script directs it to website below given</li><li>Then getting access to camera feed without the password</li></ul>
+<figure><img src="img/fig36.jpg" loading="lazy" alt="Figure V14a: finding the password, redirecting page also."><figcaption>Figure V14a: finding the password, redirecting page also.</figcaption></figure>
+<figure><img src="img/fig37.jpg" loading="lazy" alt="Figure V14b: camera feed without password required"><figcaption>Figure V14b: camera feed without password required</figcaption></figure>
+<p><b>Impact:</b> Any visitor can access the CCTV live camera feed without authentication.</p>
+<p><b>Remediation</b></p>
+<p>Access should not be given in the html side but in the server, getting protected the camera feed. Do not show them to public vision.</p>
+<p><b>References</b></p>
+<ul><li>CWE-602: Client-Side Enforcement of Server-Side Security: <a href="https://cwe.mitre.org/data/definitions/602.html">https://cwe.mitre.org/data/definitions/602.html</a></li><li>CWE-603: Use of Client-Side Authentication: <a href="https://cwe.mitre.org/data/definitions/603.html">https://cwe.mitre.org/data/definitions/603.html</a></li><li>OWASP Authentication Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html</a></li></ul>
+<h3 id="v15-directory-listing-exposes-application-files">V15. Directory listing exposes application files</h3>
+<p><b>CWE: </b>CWE-548 (Exposure of Information Through Directory Listing).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.9)</p>
+<p><b>Description</b></p>
+<p>The web server shows the contents of folders that have no index page. This reveals the file and module layout, backups, development files, and resources that were not meant to be browsed, which helps an attacker find further weaknesses.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Browse to a folder with no index page, such as /admin/, /backup/, or /modules/gally-master/.</li><li>In /admin for example, the server returns an Index of listing with every file, including editor swap files (.php.un~), backup copies (.php~, _old.php), and a test.php, none of which should be reachable.</li></ul>
+<figure><img src="img/fig38.jpg" loading="lazy" alt="Figure V15a: the /admin folder showing php files"><figcaption>Figure V15a: the /admin folder showing php files</figcaption></figure>
+<p><b>Impact:</b> Any visitor can browse the contents of server directories and see every file within them. They can also get access to the modules and explore vulnerabilities of those modules to increase their attack range.</p>
+<p><b>Remediation</b></p>
+<p>Disable automatic directory listing on the web server, and place an index file in each folder. Remove development and backup files from the web root.</p>
+<p><b>References</b></p>
+<ul><li>CWE-548 Remediation Guide (with Apache, Nginx, and IIS fix examples): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-548">https://dipsylala.github.io/FlawFixingGuidance/CWE-548</a></li><li>Apache Options directive documentation: <a href="https://httpd.apache.org/docs/2.4/mod/core.html#options">https://httpd.apache.org/docs/2.4/mod/core.html#options</a></li></ul>
+<h3 id="v16-application-served-over-unencrypted-http">V16. Application served over unencrypted HTTP</h3>
+<p><b>CWE: </b>CWE-319 sensitive info transmission clearly</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.0)</p>
+<p><b>Description</b></p>
+<p>The application itself uses HTTP at all with no protection, with all info written clearly like login, cookies, details, sensitive info. These info can be stolen from the hacker side.</p>
+<p><b>Exploitation</b></p>
+<ul><li>Getting to any page and looking that it uses HTTP</li><li>Using Wireshark to catch all traffic of this website, while logging in for example.</li><li>In the packets captured contain the username and passwords.</li></ul>
+<figure><img src="img/fig39.jpg" loading="lazy" alt="Figure V16a: the application is in http"><figcaption>Figure V16a: the application is in http</figcaption></figure>
+<figure><img src="img/fig40.jpg" loading="lazy" alt="Figure V16b: Wireshark gets the sensitive infos"><figcaption>Figure V16b: Wireshark gets the sensitive infos</figcaption></figure>
+<p><b>Impact:</b>  An attacker on the same network (such as a shared office Wi-Fi or public network) can use Wireshark to capture login credentials, session cookies, personal data, messages, and financial records in plaintext.</p>
+<p><b>Remediation</b></p>
+<p>Using exclusively HTTPS over HTTP and all security policies. Protecting all sensitive info.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Transport Layer Security Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html</a></li><li>CWE-319 Remediation Guide (with HSTS and cookie security steps): <a href="https://dipsylala.github.io/FlawFixingGuidance/CWE-319/">https://dipsylala.github.io/FlawFixingGuidance/CWE-319/</a></li><li>Mozilla TLS Configuration Guide (with Apache redirect examples): <a href="https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/TLS">https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/TLS</a></li></ul>
+<h3 id="v17-verbose-database-errors-disclose-the-stack-and-file-paths">V17. Verbose database errors disclose the stack and file paths</h3>
+<p><b>CWE: </b>CWE-209 (Generation of Error Message Containing Sensitive Information). Related: CWE-200.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N - Medium (6.9)</p>
+<p><b>Description</b></p>
+<p>When there’s an error, the application gives the database errors instead of properly wrapped errors. An error reveals the server type, the database, and the full path to the application files on disk. This gives the attacker an idea of internal configurations and what the environment looks like</p>
+<p><b>Exploitation</b></p>
+<ul><li>Trigger a db error by adding the single quote to the login form.</li><li>The page returns a raw MySQL warning that names the install directory and the full path to the affected file.</li></ul>
+<figure><img src="img/fig41.jpg" loading="lazy" alt="Figure V17a: an unhandled database error disclosing the full file path to connexion.php and the install directory."><figcaption>Figure V17a: an unhandled database error disclosing the full file path to connexion.php and the install directory.</figcaption></figure>
+<figure><img src="img/fig42.jpg" loading="lazy" alt="Figure V17b: Database error shown when single quote is inputed in the login form"><figcaption>Figure V17b: Database error shown when single quote is inputed in the login form</figcaption></figure>
+<p><b>Impact:</b> These kind of error messages can reveal the server&#x27;s internal file structure, database schema, and software versions. The attackers can use this information to discover more vulnerabilities in the application and chain attacks.</p>
+<p><b>Remediation</b></p>
+<p>Turn off detailed error output in production. Show a generic error page to the user and log the detail on the server only. Keep the component versions up to date.</p>
+<ul><li><b>References</b></li><li>OWASP Improper Error Handling: <a href="https://owasp.org/www-community/Improper_Error_Handling">https://owasp.org/www-community/Improper_Error_Handling</a></li><li>CWE-209 Generation of Error Message Containing Sensitive Information: <a href="https://cwe.mitre.org/data/definitions/209.html">https://cwe.mitre.org/data/definitions/209.html</a></li><li>PHP error reporting documentation: <a href="https://www.php.net/manual/en/function.error-reporting.php">https://www.php.net/manual/en/function.error-reporting.php</a></li></ul>
+<h3 id="v18-outdated-third-party-editor-exposed-tinymce-3-x">V18. Outdated third-party editor exposed (TinyMCE 3.x)</h3>
+<p><b>CWE: </b>CWE-1104 (Use of Unmaintained Third-Party Components). Related: CWE-79.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N - Medium (5.1)</p>
+<p><b>Description</b></p>
+<p>The application uses the TinyMCE editor and it’s a version that no longer receives security fixes. This version is also known to have known vulnerabilities linked to cross-site scripting.</p>
+<p><b>Exploitation</b></p>
+<ul><li>A GoBuster scan of the web root found a /tinymce/ folder.</li></ul>
+<figure><img src="img/fig43.jpg" loading="lazy" alt="Figure V18a: the /tinymce/jscripts/tiny_mce folder."><figcaption>Figure V18a: the /tinymce/jscripts/tiny_mce folder. </figcaption></figure>
+<figure><img src="img/fig44.jpg" loading="lazy" alt=""></figure>
+<p><b>Impact:</b> This editor has reports of known vulnerabilities and the attacker can execute malicious scripts through the editor.</p>
+<p><b>Remediation</b></p>
+<p>Be sure to research on third party tools first before integrating them into the application. Use tools that are current and have security patch fixes. Consider an alternative editor and plan a full migration.</p>
+<p><b>References</b></p>
+<ul><li>OWASP Vulnerable and Outdated Components: <a href="https://owasp.org/Top10/A06_2021-Vulnerable_and_Outdated_Components/">https://owasp.org/Top10/A06_2021-Vulnerable_and_Outdated_Components/</a></li><li>TinyMCE full CVE list (15 known vulnerabilities): <a href="https://corgea.com/advisories/packages/nuget/TinyMCE">https://corgea.com/advisories/packages/nuget/TinyMCE</a></li><li>CVE-2012-4230: XSS in TinyMCE 3.5.8 bbcode plugin (closest to version 3.3.6): <a href="https://feedly.com/cve/vendors/tinymce">https://feedly.com/cve/vendors/tinymce</a></li><li>TinyMCE GitHub Security Advisories: <a href="https://github.com/tinymce/tinymce/security">https://github.com/tinymce/tinymce/security</a></li><li>TinyMCE end of life timeline: <a href="https://endoflife.ai/tinymce">https://endoflife.ai/tinymce</a></li></ul>
+</div>
+</div>
+</div></main>
+<footer><div class="wrap">© 2026 Alero Awani · <a href="../">Security portfolio</a> · Tested only on lab virtual machines.</div></footer>
+<script>
+(function(){
+  var btns=document.querySelectorAll('[role=tab]');
+  function show(t,scroll){
+    btns.forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===t)});
+    document.getElementById('pane-summary').hidden=t!=='summary';
+    document.getElementById('pane-report').hidden=t!=='report';
+    if(scroll)window.scrollTo({top:document.querySelector('.tabbar').offsetTop,behavior:'smooth'});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab,true);history.replaceState(null,'',b.dataset.tab==='report'?'#report':'#summary')})});
+  document.querySelectorAll('a[data-tab]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.dataset.tab,true);history.replaceState(null,'','#report')})});
+  function fromHash(){
+    var h=location.hash.slice(1);if(!h)return show('summary');
+    if(h==='report')return show('report',true);if(h==='summary')return show('summary',true);
+    var el=document.getElementById(h);if(!el)return;
+    show(el.closest('#pane-report')?'report':'summary');el.scrollIntoView();
+  }
+  window.addEventListener('hashchange',fromHash);fromHash();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software Security Audit, Invest Quack | Alero Awani</title>
+<meta name="description" content="Grey-box security audit of a Windows investment app, its database and price feed: 11 findings including command injection, SQL injection and price feed tampering.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Alero Awani · Security Portfolio</a>
+  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a></span>
+</div></header>
+<div class="hero"><div class="wrap">
+  <div class="kicker">Software and Database Security Audit · EPITA MSc Computer Security</div>
+  <h1>Invest Quack investment app</h1>
+  <p>Grey-box audit of a Windows desktop investment app, its database and its price feed. 11 vulnerabilities scored with CVSS 4.0, including command injection, SQL injection, hardcoded secrets and price feed tampering.</p>
+  <p style="margin-top:8px">Team: Alero Awani, Ege Goral, Rithishkar Gopalakrishnan</p>
+  <div class="badges">
+    <span class="badge red">1 Critical · 3 High · 6 Medium · 1 Low</span>
+<span class="badge">Echo Mirage</span>
+<span class="badge">SQLi</span>
+<span class="badge">CVSS 4.0</span>
+  </div>
+  <div class="btns">
+    <a class="btn" href="InvestQuack_Security_Audit_Report.pdf">Full report (PDF, 30 pages)</a>
+  </div>
+</div></div>
+<div class="tabbar"><div class="wrap" role="tablist">
+  <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+  <button role="tab" data-tab="report" aria-selected="false">Full Report</button>
+</div></div>
+<main><div class="wrap">
+<div class="grid pane" id="pane-summary">
+<nav class="toc"><b>Summary</b>
+<a class="l2" href="#overview">Overview</a>
+<a class="l2" href="#target">Target and scope</a>
+<a class="l2" href="#chains">Key findings</a>
+<a class="l2" href="#findings">All 11 findings</a>
+<a class="l2" href="#fixes">Fix first</a>
+<a class="l2" href="#tools">Tools and method</a>
+<a class="l2" href="#about">About this audit</a>
+</nav>
+<div>
+<section class="card" id="overview">
+  <h2>Overview</h2>
+  <div class="verdict">
+    <div class="stat red"><small>Critical</small><b>1</b></div>
+    <div class="stat"><small>High</small><b>3</b></div>
+    <div class="stat"><small>Medium</small><b>6</b></div>
+    <div class="stat"><small>Low</small><b>1</b></div>
+  </div>
+  <p>A grey-box security audit of <b>Invest Quack</b>, a Windows desktop app for investing in the French and UK markets, together with its database and its price feed service. Each finding is scored with CVSS 4.0 and mapped to a CWE.</p>
+  <p>The verdict is that the app is not ready for real customers. The admin password sits in a config file, SQL injection bypasses the login, and an admin tool passes input straight to PowerShell. Users can also create money with negative deposits and buy shares at a price they choose by tampering with the price feed.</p>
+</section>
+
+<section class="card" id="target">
+  <h2>Target and scope</h2>
+  <table>
+    <tr><th>Application</th><td>Invest Quack desktop app, its database and its price feed (IQ feed)</td></tr>
+    <tr><th>Lab</th><td>Windows 10 lab virtual machine, with the tools on the same machine</td></tr>
+    <tr><th>Approach</th><td>Grey-box, with investor and support test accounts. The admin password was withheld.</td></tr>
+    <tr><th>Roles</th><td>Investor, support, admin</td></tr>
+    <tr><th>Accounts</th><td>GIA (taxable), PEA (French tax-friendly), PER (French retirement)</td></tr>
+    <tr><th>In scope</th><td>Logins, accounts and funding, trading, price feed, business logic, local files, database, traffic</td></tr>
+  </table>
+</section>
+
+<section class="card" id="chains">
+  <h2>Key findings</h2>
+  <h3>Getting admin</h3>
+  <ul class="flow">
+    <li><code>investquack.ini</code> holds the admin password, the feed key and the feed host in plain text, and the same password opens every account (V01)</li>
+    <li>The login query was recovered from the binary with Detect It Easy. <code>admin'--</code> bypasses the password, and UNION injection dumps usernames and passwords (V08)</li>
+    <li>Stored passwords are only Base64, so they decode straight back to plain text (V03)</li>
+  </ul>
+  <h3>From admin to the host</h3>
+  <p>The admin "Ping feed host" tool passes its input to PowerShell. Adding <code>&amp;&amp; whoami</code> or <code>&amp;&amp; dir</code> runs extra commands, and the team used it to add a firewall rule opening port 6006 to the network (V09, critical 9.3).</p>
+  <figure><img src="img/fig28.jpg" alt="Command injection output showing whoami" loading="lazy"><figcaption>V09: <code>&amp;&amp; whoami</code> runs through the ping tool.</figcaption></figure>
+  <h3>Money and prices</h3>
+  <ul class="flow">
+    <li>Deposits, withdrawals and transfers accept negative values, so a user can fabricate a balance (V04)</li>
+    <li>Buying asks the feed for a live price but selling does not, which opens easy arbitrage (V05)</li>
+    <li>The feed traffic on <code>127.0.0.1:5555</code> is cleartext. Intercepted with Echo Mirage, a price of 25 was changed to 1 and the shares were bought at 1 (V06, V07)</li>
+  </ul>
+  <figure><img src="img/fig19.jpg" alt="Shares bought at 1 instead of 25 after tampering" loading="lazy"><figcaption>V07: shares bought at 1 instead of 25 after editing the feed response.</figcaption></figure>
+</section>
+
+<section class="card" id="findings">
+  <h2>All 11 findings</h2>
+  <table>
+    <tr><th>ID</th><th>Finding</th><th>CWE</th><th>CVSS 4.0</th></tr>
+    <tr><td>V09</td><td>Command injection through the admin ping tool</td><td>CWE-78</td><td><span class="tag sev-c">Critical 9.3</span></td></tr>
+    <tr><td>V03</td><td>Passwords stored in a recoverable format (Base64)</td><td>CWE-257</td><td><span class="tag sev-h">High 8.5</span></td></tr>
+    <tr><td>V08</td><td>SQL injection, login bypass and credential extraction</td><td>CWE-89</td><td><span class="tag sev-h">High 8.5</span></td></tr>
+    <tr><td>V01</td><td>Admin master password in the configuration file</td><td>CWE-798</td><td><span class="tag sev-h">High 8.4</span></td></tr>
+    <tr><td>V06</td><td>Price feed value and key sent in cleartext</td><td>CWE-319</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V07</td><td>Price feed data accepted after tampering</td><td>CWE-924</td><td><span class="tag sev-m">Medium 6.9</span></td></tr>
+    <tr><td>V04</td><td>Negative and unvalidated money amounts</td><td>CWE-839</td><td><span class="tag sev-m">Medium 6.8</span></td></tr>
+    <tr><td>V05</td><td>Buy and sell use different price sources</td><td>CWE-348</td><td><span class="tag sev-m">Medium 6.8</span></td></tr>
+    <tr><td>V11</td><td>Adjusting another user's cash through admin</td><td>CWE-20</td><td><span class="tag sev-m">Medium 4.8</span></td></tr>
+    <tr><td>V10</td><td>Very weak password requirements</td><td>CWE-521</td><td><span class="tag sev-m">Medium 4.5</span></td></tr>
+    <tr><td>V02</td><td>Login password shown unmasked on screen</td><td>CWE-549</td><td><span class="tag sev-l">Low 2.4</span></td></tr>
+  </table>
+  <p><a href="#report" data-tab="report">Read every finding in full</a>, with reproduction steps and screenshots.</p>
+</section>
+
+<section class="card" id="fixes">
+  <h2>Fix first</h2>
+  <ul class="flow">
+    <li>Remove the built-in passwords from the config file and store passwords with a salted hash such as Argon2id or bcrypt</li>
+    <li>Replace the concatenated SQL queries with parameterised queries</li>
+    <li>Stop passing admin input to a shell</li>
+    <li>Reject negative, non-numeric and over-balance amounts on every money operation</li>
+    <li>Fetch the live price for both buying and selling, and protect the feed with TLS and signed messages</li>
+  </ul>
+</section>
+
+<section class="card" id="tools">
+  <h2>Tools and method</h2>
+  <p>The test ran in four steps. First the app's files and settings, then the database and SQL injection, then the traffic between the app and the feed, and finally the business logic.</p>
+  <table>
+    <tr><th>7-Zip and a text editor</th><td>Opening the app's files and settings</td></tr>
+    <tr><th>Detect It Easy</th><td>Reading strings in the program, such as queries and secrets</td></tr>
+    <tr><th>DB Browser for SQLite, HeidiSQL</th><td>Opening the database</td></tr>
+    <tr><th>Python 3</th><td>Decoding passwords and small scripts</td></tr>
+    <tr><th>Echo Mirage</th><td>Intercepting and changing the app's traffic</td></tr>
+  </table>
+</section>
+
+<section class="card" id="about">
+  <h2>About this audit</h2>
+  <p>Audit by <b>Alero Awani</b>, <b>Ege Goral</b> and <b>Rithishkar Gopalakrishnan</b> for the Software and Database Security course of the MSc Computer Security at EPITA, Paris (November 2026). Invest Quack is a training application, tested only on a lab virtual machine.</p>
+</section>
+</div>
+</div>
+
+<div class="grid pane" id="pane-report" hidden>
+<nav class="toc"><b>Table of contents</b>
+<a class="l2" href="#executive-summary">Executive Summary</a>
+<a class="l2" href="#discovery">Discovery</a>
+<a class="l2" href="#vulnerabilities">Vulnerabilities</a>
+<a class="l3" href="#v01-master-password-of-admin-is-written-in-the-configuration-file">V01.  Master password of admin is written in the configuration file</a>
+<a class="l3" href="#v02-login-password-shows-plainly-in-clear-text-on-the-screen">V02. Login password shows plainly in clear text on the screen</a>
+<a class="l3" href="#v03-account-passwords-stored-in-a-recoverable-format">V03. Account passwords stored in a recoverable format</a>
+<a class="l3" href="#v04-money-operations-accept-negative-and-unvalidated-amounts-balance-fabrication">V04. Money operations accept negative and unvalidated amounts (Balance Fabrication)</a>
+<a class="l3" href="#v05-buying-and-selling-of-investments-use-different-price-sources">V05. Buying and selling of investments use different price sources</a>
+<a class="l3" href="#v06-price-feed-value-and-feed-key-sent-in-cleartext">V06. Price feed value and feed key sent in cleartext</a>
+<a class="l3" href="#v07-price-feed-data-accepted-after-tampering">V07. Price feed data accepted after tampering</a>
+<a class="l3" href="#v08-sql-injection-allowing-authentication-bypass-and-credential-extraction">V08. SQL Injection allowing authentication bypass and credential extraction</a>
+<a class="l3" href="#v09-command-injections-with-ping-manipulation">V09. Command injections with ping manipulation</a>
+<a class="l3" href="#v10-very-easy-password-configuration">V10. Very easy password configuration</a>
+<a class="l3" href="#v11-adjusting-cash-of-someone-through-admin">V11. Adjusting cash of someone through admin</a>
+</nav>
+<div class="card report">
+<h2 id="executive-summary">Executive Summary</h2>
+<p>This report presents the findings of a security assessment of Invest Quack, a desktop application for retail investments in the French and UK markets. The objective was to determine whether the application protects customer money, credentials, and personal data. The assessment identified eleven distinct vulnerabilities. The severity of vulnerabilities is summarized in the chart below.</p>
+<p>A single critical vulnerability allows a party with admin access to execute arbitrary commands on the host computer to take control over the machine that runs the application. As admin access can itself be obtained without legitimate credentials, this weakness exposes the entire system, and all the data it has.</p>
+<p>Three high severity vulnerabilities are about login and passwords. The admin password is written in plain text, one shared password opens any account, and stored passwords are easy to reverse. Together, these allow full takeover and data leak.</p>
+<p>Six medium problems mostly involve prices and the business logic flaws. User can enter negative amount to give themselves money they never paid. They can also make easy profit by buying and selling at different prices, or can change the price. The admin can also add any amount to any account. These can cost the broker money.</p>
+<p>One low severity shows the login password on screen as it is typed.</p>
+<p>Overall, In our assessment, Invest Quack is not ready for real customers. The first thing to do is remove the built-in passwords, fix the login, and fix how money and prices are handled, then store passwords safely, check every amount users enter, encrypt network traffic, and limit and record what the admin can do. Fixing the critical and high severities will remove the biggest risks.</p>
+<h2 id="discovery">Discovery</h2>
+<p><b>Scope and rules of engagement</b></p>
+<p>The target is Invest Quack (IQ), a Windows app for investing in the French and UK markets, plus its database and its price feed. It runs on a Windows 10 lab virtual machine. The testing tools run on the same machine.</p>
+<p>The review looked at logins, accounts and funding, buying and selling, the price feed, the business logic, local files, the database, and the traffic between them.</p>
+<p>Test accounts:</p>
+<table><tr><th><b>Role</b></th><th><b>Username</b></th><th><b>Password</b></th></tr><tr><td>Investor (France)</td><td>FR</td><td>FR</td></tr><tr><td>Investor (UK)</td><td>UK</td><td>UK</td></tr><tr><td>Support</td><td>support</td><td>support</td></tr><tr><td>Admin</td><td>admin</td><td>Withheld; finding it was part of the test</td></tr></table>
+<p>Start date: 2026-11-19.</p>
+<p><b>Methodology and toolkit</b></p>
+<p>This is a grey-box test, done in four steps:</p>
+<ul><li>Look at the app&#x27;s files, settings, and any secrets inside it.</li><li>Open the database, check the stored passwords, and test it for SQL injection.</li><li>Capture the traffic between the app and the feed to look for data sent without encryption.</li><li>Test the application business logic to see if there are chances for exploitation there.</li></ul>
+<p>Tools:</p>
+<table><tr><th><b>Tool</b></th><th><b>Use</b></th></tr><tr><td>7-Zip / text editor</td><td>Open the app&#x27;s files and settings</td></tr><tr><td>Detect It Easy</td><td>Read the text inside the program (queries, secrets)</td></tr><tr><td>DB Browser for SQLite/HeidiSQL</td><td>Open the database</td></tr><tr><td>Python 3</td><td>Decode passwords, write small scripts</td></tr><tr><td>Echo Mirage</td><td>Change the app&#x27;s traffic while it runs</td></tr></table>
+<p><b>System Overview</b></p>
+<p>Invest Quack is a desktop app where a customer opens investment accounts, adds money, buys and sells shares, and plans for the long term. It has three roles - investor, support, and admin - and three account types: GIA (a normal taxable account), PEA (a tax-friendly French account), and PER (a French retirement account).</p>
+<p><b>How it works:</b> the demo has no real bank, so the user just types an amount to add or remove money. To trade, the user picks an account, a ticker, and a quantity, and the app gets a live price from the IQ feed at the last step. The feed is a separate service that sends the price. The planning tool estimates future wealth from inputs like age, contributions, and expected returns.</p>
+<h2 id="vulnerabilities">Vulnerabilities</h2>
+<h3 id="v01-master-password-of-admin-is-written-in-the-configuration-file">V01.  Master password of admin is written in the configuration file</h3>
+<p><b>CWE: </b>The weakness is CWE-798 which is about the credentials written openly in source code. And also the CWE-260 which means password in config files written openly, and finally CWE-312 what means sensitive info written openly in the file (investquack.ini) and also CWE-288 Authentication Bypass Using an Alternate Path or Channel.</p>
+<p><b>CVSS 4.0: </b>4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N. - High (8.4).</p>
+<p><b>Description: </b>When the file investquack.ini was transformed into .txt file, it could be observable in plaintext the codes, every important info like the password (quackquack) and some other relative big info like feed key, every client accounts, Ip address, port and so on. The file itself is not secured at all. It writes in it every info before even we open it. With this vulnerability, even if the admin locks a user, that user can still have access by logging in with quackquack.</p>
+<p><b>Exploitation: </b>It was really easy to be honest, First convert every bat, ini, exe,... files into .txt file so they can be opened in notepad. There’s sensitive information there which wasn&#x27;t encrypted in investquack.ini.  In the screenshots there’s the password, port, keys, users. In the other files, there’s info about what the program does.</p>
+<figure><img src="img/fig01.jpg" loading="lazy" alt="Figure V01a: Here as you can see in [feed] sector, it has host, port and the key, also the password which is located in [security] sector."><figcaption>Figure V01a: Here as you can see in [feed] sector, it has host, port and the key, also the password which is located in [security] sector.</figcaption></figure>
+<figure><img src="img/fig02.jpg" loading="lazy" alt="Figure V01b: Login was used as admin (the root of everything), password was used from the previous screenshot (quackquack)"><figcaption>Figure V01b: Login was used as admin (the root of everything), password was used from the previous screenshot (quackquack)</figcaption></figure>
+<figure><img src="img/fig03.jpg" loading="lazy" alt="Figure V01c: Yay, it got the access and it worked successfully, as a proof its visible it is admin now."><figcaption>Figure V01c: Yay, it got the access and it worked successfully, as a proof its visible it is admin now.</figcaption></figure>
+<figure><img src="img/fig04.jpg" loading="lazy" alt="Figure V01d: Here it could manage the enter as whatever user we want with the same password (quackquack) which shows its kinda unsecure."><figcaption>Figure V01d: Here it could manage the enter as whatever user we want with the same password (quackquack) which shows its kinda unsecure.</figcaption></figure>
+<figure><img src="img/fig05.jpg" loading="lazy" alt="Figure V01e: As you can see we have entered to system as investors also (uk/fr) with the same password."><figcaption>Figure V01e: As you can see we have entered to system as investors also (uk/fr) with the same password.</figcaption></figure>
+<figure><img src="img/fig06.jpg" loading="lazy" alt="Figure V01f: Here is the proof of uk investor account with the same password accessed."><figcaption>Figure V01f: Here is the proof of uk investor account with the same password accessed.</figcaption></figure>
+<p><b>Remediation:</b> The files should be encrypted and should not have the passwords written in themselves, the program should have more securities about the credentials like we shouldn’t get into every user and behave like them with the single password, if we still need a master password, it has to be hashed encrypted multiple times and not to be written openly anywhere.</p>
+<p>References:</p>
+<ul><li>OWASP Secrets Management Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html</a></li><li>OWASP Password Storage Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html</a></li></ul>
+<h3 id="v02-login-password-shows-plainly-in-clear-text-on-the-screen">V02. Login password shows plainly in clear text on the screen</h3>
+<p><b>CWE:</b> CWE-549 Missing Password Field Masking.</p>
+<p><b>CVSS v4.0:</b> CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N - Low (2.4)</p>
+<p><b>Description:</b> When a user is logging in, the password shows as plain text without any masking characters such as “*”. Anyone looking at the screen can easily get this password.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Launch InvestQuack.</li><li>Type in the username and the password.</li><li>The password shows as clear text, with no masking.</li></ul>
+<figure><img src="img/fig07.jpg" loading="lazy" alt="Figure V02. Login password shows on the screen as plain text with no masking characters"><figcaption>Figure V02. Login password shows on the screen as plain text with no masking characters</figcaption></figure>
+<p><b>Remediation:</b> Make changes to the code to print a mask character “*” rather than the actual characters.</p>
+<p>Reference: Microsoft, SetConsoleMode / ENABLE_ECHO_INPUT: <a href="https://learn.microsoft.com/en-us/windows/console/setconsolemode">https://learn.microsoft.com/en-us/windows/console/setconsolemode</a></p>
+<h3 id="v03-account-passwords-stored-in-a-recoverable-format">V03. Account passwords stored in a recoverable format</h3>
+<p><b>CWE:</b> CWE-257 Storing Passwords in a Recoverable Format. Also related: CWE-261 (Weak Encoding for Password).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N – High(8.5)</p>
+<p><b>Description:</b> The users table has the passwords stored in base64, which is encoding. Instead, they should be stored as hashes, because encoding transforms the data into a publicly known scheme, while hashing uses a one-way cryptographic function that is nearly impossible to reverse. The business impact is that if someone gets access to the database, they can recover the account passwords, including the admin password just by using a base64 decoder.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Open the investquack database file and look through the users table.</li><li>Copy a value from the password_b64 column, for example the admin value YWRtaW4=.</li><li>Base64 decode the value with Python and it returns the password “admin”</li></ul>
+<figure><img src="img/fig08.jpg" loading="lazy" alt="Figure V03a. The users table stores each password as base64 in the password_b64 column."><figcaption>Figure V03a. The users table stores each password as base64 in the password_b64 column.</figcaption></figure>
+<figure><img src="img/fig09.jpg" loading="lazy" alt="Figure V03b. Base64 decoding the admin value returns the plaintext password."><figcaption>Figure V03b. Base64 decoding the admin value returns the plaintext password.</figcaption></figure>
+<p><b>Remediation:</b> Store each password in the C code using a salted one way hash algorithm, such as Argon2id or bcrypt.</p>
+<p>References: libsodium Password Hashing (Argon2id, crypto_pwhash): <a href="https://doc.libsodium.org/password_hashing">https://doc.libsodium.org/password_hashing</a>, OWASP Password Storage Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html</a></p>
+<h3 id="v04-money-operations-accept-negative-and-unvalidated-amounts-balance-fabrication">V04. Money operations accept negative and unvalidated amounts (Balance Fabrication)</h3>
+<p><b>CWE:</b> CWE-839 Numeric Range Comparison Without Minimum Check (parent class CWE-20, Improper Input Validation).</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N – Medium (6.8)</p>
+<p><b>Description:</b> The deposit and withdrawal fields both take negative values because the application does not validate the amount entered. This can be used to exploit the business logic, the attacker can fabricate a balance during withdrawal of money.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Log in as a new user and open a PER account. It starts with a cash value of €0.</li><li>Choose &quot;Deposit, withdraw or transfer&quot;, then Deposit, and enter a negative amount of -5,000. It shows &quot;Cash updated&quot; with no error and the balance drops to -5000 (Figure V04a).</li><li>To go further and see how this exploits the business logic. Use the GIA account and make a negative deposit.</li><li>It has a €10,000 opening balance, <b>deposit -20,000</b>, which takes the cash to -10,000 (Figure V04b).</li><li>Then choose withdraw and enter a negative amount like -30,000. The balance rises to +20,000 (Figure V04c).</li></ul>
+<figure><img src="img/fig10.jpg" loading="lazy" alt="Figure V04a. A deposit of -5000 is accepted and the PER balance goes to -5,000.00."><figcaption>Figure V04a. A deposit of -5000 is accepted and the PER balance goes to -5,000.00.</figcaption></figure>
+<figure><img src="img/fig11.jpg" loading="lazy" alt="Figure V04b. The GIA balance at -10,000 after a negative deposit."><figcaption>Figure V04b. The GIA balance at -10,000 after a negative deposit.</figcaption></figure>
+<figure><img src="img/fig12.jpg" loading="lazy" alt="Figure V04c. GIA balance at 20,000"><figcaption>Figure V04c. GIA balance at 20,000</figcaption></figure>
+<p><b>Remediation:</b> Implement input validation in the code. Reject negative and non-numeric values on deposit, withdraw, and transfer, and reject any withdrawal above the available balance.</p>
+<p>Reference: OWASP Input Validation Cheat Sheet: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html</a></p>
+<h3 id="v05-buying-and-selling-of-investments-use-different-price-sources">V05. Buying and selling of investments use different price sources</h3>
+<p><b>CWE:</b> CWE-348 Use of Less Trusted Source.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N – Medium (6.8)</p>
+<p><b>Description:</b> When a user wants to buy investments it uses a different price feed from when the user wants to sell shares. For buying, it contacts the price feed (probably IQ feed) but for selling it’s using a different feed.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>From the main menu, select Buy an investment, then buy 1 share of a security.  It shows, “Contacting price feed” and the live price for that security is 25 per share.</li><li>Immediately sell the same share but this time notice the price is, 16,896,455.47 and it didn’t contact the price feed.</li><li>Security that was bought for 25 was sold for that huge amount.</li></ul>
+<figure><img src="img/fig13.jpg" loading="lazy" alt="Figure V05a. Contacts the feed for updated prices before buying shares"><figcaption>Figure V05a. Contacts the feed for updated prices before buying shares</figcaption></figure>
+<figure><img src="img/fig14.jpg" loading="lazy" alt="Figure V05b. Selling the share shows no contact to the price feed."><figcaption>Figure V05b. Selling the share shows no contact to the price feed.</figcaption></figure>
+<figure><img src="img/fig15.jpg" loading="lazy" alt="Figure V05c. After selling is done."><figcaption>Figure V05c. After selling is done.</figcaption></figure>
+<p><b>Remediation:</b> Both buying and selling should contact the price feed so that they have synced and updated prices. Reference: CWE-348.</p>
+<h3 id="v06-price-feed-value-and-feed-key-sent-in-cleartext">V06. Price feed value and feed key sent in cleartext</h3>
+<p><b>CWE:</b> CWE-319 Cleartext Transmission of Sensitive Information.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N  – Medium (6.9)</p>
+<p><b>Description:</b> IQfeed is running at 127.0.0.1:5555 and Invest Quack gets the feed data over Transmission Control Protocol (TCP). But there is no encryption and so an attacker watching the socket can get the feedkey and price.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Start IQ feed, then launch investquack.exe through Echo Mirage.</li><li>Select the GIA account and “buy an investment”. Next it will contact the price feed.</li><li>Echo Mirage intercepts this request and the feed key is readable.(Figure V06a).</li><li>Forward the request to see the main price value next. (Figure V06b).</li></ul>
+<figure><img src="img/fig16.jpg" loading="lazy" alt="Figure V06a. The outbound request from InvestQuack to the feed on 127.0.0.1:5555 intercepted by Echo Mirage."><figcaption>Figure V06a. The outbound request from InvestQuack to the feed on 127.0.0.1:5555 intercepted by Echo Mirage.</figcaption></figure>
+<figure><img src="img/fig17.jpg" loading="lazy" alt="Figure V06b. The inbound response from the feed intercepted by Echo Mirage."><figcaption>Figure V06b. The inbound response from the feed intercepted by Echo Mirage.</figcaption></figure>
+<p><b>Remediation:</b> Transport Layer Security (TLS) should be used so that the requests and responses are encrypted in transit. Reference: OWASP (Open Worldwide Application Security Project) Transport Layer Security Cheat Sheet.</p>
+<h3 id="v07-price-feed-data-accepted-after-tampering">V07. Price feed data accepted after tampering</h3>
+<p><b>CWE:</b> CWE-924 Improper Enforcement of Message Integrity During Transmission in a Communication Channel.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N – Medium (6.9)</p>
+<p><b>Description:</b> Because the feed price is transported as plain text over TCP, the value can be altered and there are no checks in the application to confirm if the data can be trusted.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Launch investquack.exe through Echo Mirage, select buy an investment, and let Echo Mirage intercept.</li><li>Change the price in Echo mirage from 25 to 1.</li><li>The application contacts the feed again for the second time at the Confirm step, so repeat the edit there. The feed is contacted twice, first time is just to show the price on the screen and the second time for the actual buying.</li><li>The user is able to buy at the altered price of 1 rather than 25. (Figure V07a and Figure V07b).</li></ul>
+<figure><img src="img/fig18.jpg" loading="lazy" alt="Figure V07a. Edited price on Echo Mirage from 25 to 1"><figcaption>Figure V07a. Edited price on Echo Mirage from 25 to 1</figcaption></figure>
+<figure><img src="img/fig19.jpg" loading="lazy" alt="Figure V07b. Shares bought at 1 rather than 25"><figcaption>Figure V07b. Shares bought at 1 rather than 25</figcaption></figure>
+<p><b>Remediation:</b> Same as previous vulnerability, use TLS so responses cannot be read or altered in transit, and authenticate each message with a signature so the application rejects any response it did not receive intact from the real feed.  Reference: OWASP Transport Layer Security Cheat Sheet.</p>
+<h3 id="v08-sql-injection-allowing-authentication-bypass-and-credential-extraction">V08. SQL Injection allowing authentication bypass and credential extraction</h3>
+<p><b>CWE:</b> CWE-89 Improper Neutralization of Special Elements used in an SQL Command, SQL Injection.</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N – High (8.5)</p>
+<p><b>Description:</b> After recovering the login query to see what it looks like, it was discovered that the login SQL used %s placeholders with no escaping. This shows improper neutralization of special elements, and that the input is not sanitized.</p>
+<p>So an attacker can type in SQL characters instead of a normal username or password, and change the query itself. This will allow them to sign in and get full control of the application.</p>
+<p><b>Exploitation:</b></p>
+<ul><li>Get the query by looking at the strings of the binary in Detect It Easy  (Figure V08e).</li><li>In the username field, enter admin’-- and any value for the password to sign in as admin (Figure V08a, Figure V08b). Or use  ‘ or 1=1--  to sign in as the first user. (Figure V08c, Figure V08d).</li><li>Then use UNION SQL in the investment search bar to dump data from the database (Figure V08g).</li></ul>
+<figure><img src="img/fig20.jpg" loading="lazy" alt="Figure V08e. The login query recovered from the binary in Detect It Easy."><figcaption>Figure V08e. The login query recovered from the binary in Detect It Easy.</figcaption></figure>
+<figure><img src="img/fig21.jpg" loading="lazy" alt="Figure V08a. Username with the SQL injection query admin&#x27;--  and a random password x."><figcaption>Figure V08a. Username with the SQL injection query admin&#x27;--  and a random password x.</figcaption></figure>
+<figure><img src="img/fig22.jpg" loading="lazy" alt="Figure V08b. Successfully signed in as Admin"><figcaption>Figure V08b. Successfully signed in as Admin</figcaption></figure>
+<figure><img src="img/fig23.jpg" loading="lazy" alt="Figure V08c. Using  &#x27; or 1=1-- to sign in"><figcaption>Figure V08c. Using  &#x27; or 1=1-- to sign in</figcaption></figure>
+<figure><img src="img/fig24.jpg" loading="lazy" alt="Figure V08d. The &#x27; or 1=1-- payload also signs in as admin."><figcaption>Figure V08d. The &#x27; or 1=1-- payload also signs in as admin.</figcaption></figure>
+<figure><img src="img/fig25.jpg" loading="lazy" alt="Figure V08f. Test to see if UNION injection is possible"><figcaption>Figure V08f. Test to see if UNION injection is possible</figcaption></figure>
+<figure><img src="img/fig26.jpg" loading="lazy" alt="Figure V08g. Dump username and password from the database using UNION injection"><figcaption>Figure V08g. Dump username and password from the database using UNION injection</figcaption></figure>
+<figure><img src="img/fig27.jpg" loading="lazy" alt="Figure V08h. Another dump from the database using UNION injection"><figcaption>Figure V08h. Another dump from the database using UNION injection</figcaption></figure>
+<p><b>Remediation:</b> Replace the concatenated queries with parameterised queries.</p>
+<p>Reference:</p>
+<ul><li>OWASP SQL Injection Prevention Cheat Sheet (<a href="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html</a>)</li><li>OWASP Query Parameterization Cheat Sheet (<a href="https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html</a>)</li></ul>
+<h3 id="v09-command-injections-with-ping-manipulation">V09. Command injections with ping manipulation</h3>
+<p><b>CWE: </b>The CWE-78 weakness which means that it can manipulate the ping code with additional codes to it</p>
+<p><b>CVSS 4.0: </b> CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H. - Critical (9.3)</p>
+<p><b>Description: </b>In ping section of admin it can ping everything but it doesn’t have any restrictions so it can add some additional codes after the ping and learn sensitive secret info about the device with the help of &amp;&amp;. Even after the codes ran the system/program is not asking any password which is not very cool, is not that secure. It just transfers the command directly into powershell which means it can get whatever it wants to.</p>
+<p><b>Exploitation: </b>Having access as admin and going to Market maintenance section, after it Ping feed host, it can test it if it works with 127.0.0.1 then add it to it &amp;&amp; whoami to see who are we, then it can try &amp;&amp; dir to see the app directory. After it we can confirm if 6006 port is open with the command &amp;&amp; netstat –ano | findstr 6006, after confirming it can open the port and expose it to the network with the command &amp;&amp; netsh advfirewall firewall add rule “AllowPort6006” dir=in action=allow protocol=TCP localport=6006.</p>
+<figure><img src="img/fig28.jpg" loading="lazy" alt="Figure V09a: The command was ran with &amp;&amp; whoami and we see who are we"><figcaption>Figure V09a: The command was ran with &amp;&amp; whoami and we see who are we</figcaption></figure>
+<figure><img src="img/fig29.jpg" loading="lazy" alt="Figure V09b: The same command with &amp;&amp; dir and we see the app dictionary"><figcaption>Figure V09b: The same command with &amp;&amp; dir and we see the app dictionary</figcaption></figure>
+<figure><img src="img/fig30.jpg" loading="lazy" alt="Figure V09c: Here it checks. the port 6006 if its listening or not"><figcaption>Figure V09c: Here it checks. the port 6006 if its listening or not</figcaption></figure>
+<figure><img src="img/fig31.jpg" loading="lazy" alt="Figure V09d: It opens the port 6006 and making it exposed to the network leaving no security in front of him"><figcaption>Figure V09d: It opens the port 6006 and making it exposed to the network leaving no security in front of him</figcaption></figure>
+<p><b>Remediation:</b> Making a platform where it doesn&#x27;t have any access to the shell, so it can&#x27;t write any commands and so on. Platform should not expose his Ping reachability through manual ping commands, it has to be automatic with restrictions unlike in the exploitations like it could run some other codes with ping. It has to restrict it. Reference: OWASP OS Command Injection Defense Cheat Sheet</p>
+<h3 id="v10-very-easy-password-configuration">V10. Very easy password configuration</h3>
+<p><b>CWE:</b> CWE-521 which means that it can set password with very weak requirements</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N. - Medium (4.5)</p>
+<p><b>Description:</b> The program lets you to set whatever password you want, even with only one single number or so on. You can also reset the passwords of other users through admin to 1 or anything without any restrictions.</p>
+<p><b>Exploitation: </b>Open the program as admin and go to users, you can either reset someone&#x27;s/yours password to whatever you want or create an user with very weak password.</p>
+<figure><img src="img/fig32.jpg" loading="lazy" alt="Figure V10a: As you can see here it can enter with one single number to the password."><figcaption>Figure V10a: As you can see here it can enter with one single number to the password.</figcaption></figure>
+<p><b>Remediation:</b> Need some regulations of password, it has to have some rules not as just putting one single number and so on.</p>
+<h3 id="v11-adjusting-cash-of-someone-through-admin">V11. Adjusting cash of someone through admin</h3>
+<p><b>CWE:</b> CWE-20  which means inappropriate input allowement</p>
+<p><b>CVSS 4.0:</b> CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N – Medium (4.8)</p>
+<p><b>Description:</b> Admin user can adjust the balance of every user. It can adjust it to very unnormal numbers such as the negative numbers, very big numbers and manipulate the market stocks if someone has negative numbers or the other one has infinite money access adjustments.</p>
+<p><b>Exploitation: </b>Sign as admin, open accounts, then adjust cash, choose an id of any user and write any number like –99999 or +999999... proceed to confirm and the user will get the cash which is indicated there. Also it is not asking any confirmation from the other user, its not warning also.</p>
+<figure><img src="img/fig33.jpg" loading="lazy" alt="Figure V11a: In the picture you can see the transfer of money indicated in the adjust cash sector."><figcaption>Figure V11a: In the picture you can see the transfer of money indicated in the adjust cash sector.</figcaption></figure>
+<p>Remediation: The program should not adjust money of anyone with one user and it has to be realistic amount not like infinity and so on. It should reject big numbers.</p>
+</div>
+</div>
+</div></main>
+<footer><div class="wrap">© 2026 Alero Awani · <a href="../">Security portfolio</a> · Tested only on lab virtual machines.</div></footer>
+<script>
+(function(){
+  var btns=document.querySelectorAll('[role=tab]');
+  function show(t,scroll){
+    btns.forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===t)});
+    document.getElementById('pane-summary').hidden=t!=='summary';
+    document.getElementById('pane-report').hidden=t!=='report';
+    if(scroll)window.scrollTo({top:document.querySelector('.tabbar').offsetTop,behavior:'smooth'});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab,true);history.replaceState(null,'',b.dataset.tab==='report'?'#report':'#summary')})});
+  document.querySelectorAll('a[data-tab]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.dataset.tab,true);history.replaceState(null,'','#report')})});
+  function fromHash(){
+    var h=location.hash.slice(1);if(!h)return show('summary');
+    if(h==='report')return show('report',true);if(h==='summary')return show('summary',true);
+    var el=document.getElementById(h);if(!el)return;
+    show(el.closest('#pane-report')?'report':'summary');el.scrollIntoView();
+  }
+  window.addEventListener('hashchange',fromHash);fromHash();
+})();
+</script>
+</body>
+</html>
