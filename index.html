@@ -4,48 +4,153 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Security Portfolio | Alero Awani</title>
-<meta name="description" content="Security analysis reports by Alero Awani, MSc Cybersecurity student at EPITA.">
-<link rel="stylesheet" href="assets/style.css">
+<meta name="description" content="Security analysis reports by Alero Awani, MSc Cybersecurity student at EPITA: malware analysis, reverse engineering, web and software security audits, and penetration testing.">
+<style>
+:root{--bg:#070b14;--panel:#0d1424;--line:#1c2a44;--text:#d6e2ff;--muted:#7f8fb3;--green:#3dffa2;--cyan:#38e1ff;--pink:#ff4fd8;--amber:#ffc857;--red:#ff5c7a;
+--mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--sans);min-height:100vh;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;z-index:-2;background:
+ radial-gradient(900px 500px at 85% -10%,rgba(56,225,255,.16),transparent 60%),
+ radial-gradient(700px 500px at -10% 30%,rgba(61,255,162,.10),transparent 60%),
+ radial-gradient(600px 400px at 60% 110%,rgba(255,79,216,.10),transparent 60%)}
+body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background-image:linear-gradient(rgba(56,225,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(56,225,255,.06) 1px,transparent 1px);
+ background-size:44px 44px;mask-image:linear-gradient(to bottom,#000 0%,transparent 85%);-webkit-mask-image:linear-gradient(to bottom,#000 0%,transparent 85%)}
+a{color:var(--cyan)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:5;background:rgba(7,11,20,.72);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;justify-content:space-between;align-items:center;height:60px}
+.brand{font:700 15px var(--mono);color:var(--text);text-decoration:none;letter-spacing:.02em}
+.brand b{color:var(--green);text-shadow:0 0 12px rgba(61,255,162,.6)}
+nav.links a{font:13px var(--mono);color:var(--muted);text-decoration:none;margin-left:22px;transition:color .15s}
+nav.links a:hover{color:var(--green)}
+.hero{padding:72px 0 40px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:48px;align-items:center}
+.kicker{font:600 12px var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--cyan)}
+.kicker:before{content:"// ";color:var(--muted)}
+h1{font:800 clamp(40px,6vw,64px)/1.02 var(--sans);margin:14px 0 18px;letter-spacing:-.02em}
+h1 .glow{background:linear-gradient(90deg,var(--green),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(61,255,162,.35))}
+.lead{color:var(--muted);font-size:17px;max-width:540px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.chip{font:12px var(--mono);padding:5px 10px;border:1px solid var(--line);border-radius:999px;color:var(--text);background:rgba(13,20,36,.7)}
+.cta{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap}
+.btn{font:600 14px var(--mono);padding:12px 18px;border-radius:10px;text-decoration:none;transition:transform .15s,box-shadow .15s}
+.btn.primary{background:var(--green);color:#03140b;box-shadow:0 0 0 1px var(--green),0 0 24px rgba(61,255,162,.45)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 0 0 1px var(--green),0 0 36px rgba(61,255,162,.7)}
+.btn.ghost{color:var(--cyan);border:1px solid rgba(56,225,255,.45)}
+.btn.ghost:hover{background:rgba(56,225,255,.08)}
+.term{background:rgba(9,14,26,.92);border:1px solid var(--line);border-radius:14px;box-shadow:0 0 0 1px rgba(56,225,255,.08),0 30px 80px rgba(0,0,0,.55),0 0 60px rgba(56,225,255,.10);overflow:hidden}
+.term .bar{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+.term .bar i{width:11px;height:11px;border-radius:50%;display:block}
+.term .bar span{font:12px var(--mono);color:var(--muted);margin-left:10px}
+.term pre{margin:0;padding:18px 18px 22px;font:13.5px/1.75 var(--mono);color:var(--text);min-height:300px;white-space:pre-wrap}
+.p{color:var(--green)}.c{color:var(--cyan)}.m{color:var(--muted)}.k{color:var(--pink)}.a{color:var(--amber)}
+.cursor{display:inline-block;width:8px;height:16px;background:var(--green);vertical-align:-3px;animation:blink 1s steps(1) infinite;box-shadow:0 0 10px var(--green)}
+@keyframes blink{50%{opacity:0}}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:10px 0 56px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:rgba(13,20,36,.6)}
+.stat b{display:block;font:800 28px var(--mono);color:var(--green);text-shadow:0 0 14px rgba(61,255,162,.4)}
+.stat small{font:12px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+h2{font:700 13px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0 0 18px;display:flex;align-items:center;gap:14px}
+h2:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+h2 span{color:var(--green)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:18px;margin-bottom:72px}
+.card{--acc:var(--cyan);position:relative;display:flex;flex-direction:column;padding:22px 22px 18px;border-radius:14px;text-decoration:none;color:var(--text);
+ background:linear-gradient(180deg,rgba(17,26,46,.9),rgba(11,17,31,.9));border:1px solid var(--line);transition:transform .2s,border-color .2s,box-shadow .2s;overflow:hidden}
+.card:before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);opacity:.7}
+.card:hover{transform:translateY(-4px);border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 18px 50px rgba(0,0,0,.45),0 0 40px color-mix(in srgb,var(--acc) 30%,transparent)}
+.card .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.tag{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--acc);border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);background:color-mix(in srgb,var(--acc) 10%,transparent);padding:4px 9px;border-radius:6px}
+.num{font:12px var(--mono);color:var(--muted)}
+.card h3{font:700 20px/1.3 var(--sans);margin:0 0 8px}
+.card p{color:var(--muted);font-size:14.5px;margin:0 0 16px;flex:1}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.meta span{font:11.5px var(--mono);color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:3px 8px;border-radius:5px}
+.meta .sev{color:var(--red);border-color:rgba(255,92,122,.35)}
+.open{font:600 13px var(--mono);color:var(--acc)}
+.open:after{content:" →";transition:margin .2s}
+.card:hover .open:after{margin-left:6px}
+.c-mal{--acc:var(--pink)}.c-re{--acc:var(--amber)}.c-web{--acc:var(--cyan)}.c-sw{--acc:#a78bfa}.c-pt{--acc:var(--green)}
+footer{border-top:1px solid var(--line);padding:26px 0;font:13px var(--mono);color:var(--muted)}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+@media (max-width:900px){.hero{grid-template-columns:minmax(0,1fr);padding-top:44px}.stats{grid-template-columns:repeat(2,1fr)}nav.links a:not(:last-child){display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
 </head>
 <body>
-<header class="top"><div class="wrap">
-  <a class="brand" href="./">Alero Awani · Security Portfolio</a>
-  <span><a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a> &nbsp;·&nbsp; <a href="https://medium.com/@aleroawani">Medium</a></span>
+<header><div class="wrap">
+  <a class="brand" href="./"><b>&gt;_</b> alero.awani</a>
+  <nav class="links"><a href="#reports">reports</a><a href="https://github.com/Alero-Awani">github</a><a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">linkedin</a><a href="https://medium.com/@aleroawani">medium</a></nav>
 </div></header>
-<div class="hero"><div class="wrap">
-  <div class="kicker">Security Portfolio</div>
-  <h1>Alero Awani</h1>
-  <p>Final-year MSc Cybersecurity student at EPITA with 2+ years of DevOps and SRE experience. These are write-ups of my security work across malware analysis, digital forensics, reverse engineering and application security.</p>
-</div></div>
-<main><div class="wrap">
-  <div class="cards">
-    <a class="pcard" href="njrat-malware-analysis/">
-      <span class="tag cap">Malware Analysis</span>
-      <h3>njRAT 0.7d (NYAN CAT build)</h3>
-      <p>Static and dynamic analysis of a Windows RAT, with C2 traffic, IOCs, MITRE ATT&amp;CK mapping, YARA detection and a PowerShell cleaning script, plus the full report.</p>
-    </a>
-    <a class="pcard" href="reverse-engineering-packer-and-c2-beacon/">
-      <span class="tag cap">Reverse Engineering</span>
-      <h3>Custom packer and C2 beacon</h3>
-      <p>Unpacking a custom packer's hidden jump in Ghidra and x32dbg, then capturing an implant's persistence and decoding its encrypted C2 beacon with Python.</p>
-    </a>
-    <a class="pcard" href="web-app-security-audit-e-commune/">
-      <span class="tag cap">Web Application Security</span>
-      <h3>e-commune council portal</h3>
-      <p>Grey-box audit of a PHP and MySQL portal with 18 findings, from SQL injection and a hidden web shell to invoice fraud, scored with CVSS 4.0.</p>
-    </a>
-    <a class="pcard" href="software-security-audit-invest-quack/">
-      <span class="tag cap">Software Security</span>
-      <h3>Invest Quack investment app</h3>
-      <p>Audit of a desktop trading app with 11 findings, including command injection, SQL injection, hardcoded secrets and price feed tampering.</p>
-    </a>
-    <a class="pcard" href="web-app-pentest-websecctf/">
-      <span class="tag cap">Penetration Testing</span>
-      <h3>WebSecCTF 1.0, login bypass to root</h3>
-      <p>WAHH-based pentest of a PHP web app with 13 findings, chaining SQL injection, file inclusion and a web shell to root on the server.</p>
-    </a>
+<main class="wrap">
+<section class="hero">
+  <div>
+    <div class="kicker">Security Portfolio</div>
+    <h1>Alero Awani<br><span class="glow">Breaking things</span><br>to secure them.</h1>
+    <p class="lead">Final-year MSc Cybersecurity student at EPITA with 2+ years of DevOps and SRE experience. These are write-ups of my security work in malware analysis, reverse engineering, application security and penetration testing.</p>
+    <div class="chips"><span class="chip">Ghidra</span><span class="chip">x32dbg</span><span class="chip">Burp Suite</span><span class="chip">Wireshark</span><span class="chip">YARA</span><span class="chip">Kali Linux</span></div>
+    <div class="cta"><a class="btn primary" href="#reports">./view_reports</a><a class="btn ghost" href="https://github.com/Alero-Awani">github.com/Alero-Awani</a></div>
   </div>
-</div></main>
-<footer><div class="wrap">© 2026 Alero Awani</div></footer>
+  <div class="term" aria-label="Terminal showing the list of reports">
+    <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>alero@portfolio: ~/reports</span></div>
+<pre id="term"><span class="p">alero@portfolio</span>:<span class="c">~</span>$ whoami
+Alero Awani · MSc Cybersecurity @ EPITA Paris
+<span class="p">alero@portfolio</span>:<span class="c">~</span>$ ls reports/
+<span class="k">malware/</span>   njrat-0.7d
+<span class="a">reversing/</span> custom-packer-c2-beacon
+<span class="c">webapp/</span>    e-commune-audit
+<span style="color:#a78bfa">software/</span>  invest-quack-audit
+<span class="p">pentest/</span>   websecctf-1.0  <span class="m"># login bypass → root</span>
+<span class="p">alero@portfolio</span>:<span class="c">~</span>$ <span class="cursor"></span></pre>
+  </div>
+</section>
+
+<section class="stats">
+  <div class="stat"><b>5</b><small>Reports</small></div>
+  <div class="stat"><b>42</b><small>Vulnerabilities found</small></div>
+  <div class="stat"><b>3</b><small>Malware samples</small></div>
+  <div class="stat"><b>1</b><small>Root shell</small></div>
+</section>
+
+<h2 id="reports"><span>01</span> Reports</h2>
+<div class="cards">
+  <a class="card c-mal" href="njrat-malware-analysis/">
+    <div class="top"><span class="tag">Malware Analysis</span><span class="num">#01</span></div>
+    <h3>njRAT 0.7d (NYAN CAT build)</h3>
+    <p>Static and dynamic analysis of a Windows RAT, with C2 traffic, IOCs, MITRE ATT&amp;CK mapping, YARA detection and a PowerShell cleaning script.</p>
+    <div class="meta"><span class="sev">Malicious</span><span>YARA</span><span>Wireshark</span><span>Team of 3</span></div>
+    <span class="open">open report</span>
+  </a>
+  <a class="card c-re" href="reverse-engineering-packer-and-c2-beacon/">
+    <div class="top"><span class="tag">Reverse Engineering</span><span class="num">#02</span></div>
+    <h3>Custom packer and C2 beacon</h3>
+    <p>Unpacking a custom packer's hidden jump in Ghidra and x32dbg, then capturing an implant's persistence and decoding its encrypted C2 beacon with Python.</p>
+    <div class="meta"><span class="sev">2 samples</span><span>Ghidra</span><span>x32dbg</span><span>Individual</span></div>
+    <span class="open">open report</span>
+  </a>
+  <a class="card c-web" href="web-app-security-audit-e-commune/">
+    <div class="top"><span class="tag">Web App Security</span><span class="num">#03</span></div>
+    <h3>e-commune council portal</h3>
+    <p>Grey-box audit of a PHP and MySQL portal, from SQL injection and a hidden web shell to invoice fraud, scored with CVSS 4.0.</p>
+    <div class="meta"><span class="sev">18 findings · 5 critical</span><span>OWASP</span><span>Team of 3</span></div>
+    <span class="open">open report</span>
+  </a>
+  <a class="card c-sw" href="software-security-audit-invest-quack/">
+    <div class="top"><span class="tag">Software Security</span><span class="num">#04</span></div>
+    <h3>Invest Quack investment app</h3>
+    <p>Audit of a desktop trading app, including command injection, SQL injection, hardcoded secrets and price feed tampering.</p>
+    <div class="meta"><span class="sev">11 findings · 1 critical</span><span>Echo Mirage</span><span>Team of 3</span></div>
+    <span class="open">open report</span>
+  </a>
+  <a class="card c-pt" href="web-app-pentest-websecctf/">
+    <div class="top"><span class="tag">Penetration Testing</span><span class="num">#05</span></div>
+    <h3>WebSecCTF 1.0, login bypass to root</h3>
+    <p>WAHH-based pentest of a PHP web app, chaining SQL injection, file inclusion and a web shell to root on the server.</p>
+    <div class="meta"><span class="sev">13 findings · 6 high</span><span>SQLi · LFI · RFI</span><span>Team of 4</span></div>
+    <span class="open">open report</span>
+  </a>
+</div>
+</main>
+<footer><div class="wrap"><span>© 2026 Alero Awani</span><span>All testing done in isolated lab environments.</span></div></footer>
 </body>
 </html>
