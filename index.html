@@ -72,7 +72,7 @@ h2 span{color:var(--green)}
 .open{font:600 13px var(--mono);color:var(--acc)}
 .open:after{content:" →";transition:margin .2s}
 .card:hover .open:after{margin-left:6px}
-.c-mal{--acc:var(--pink)}.c-re{--acc:var(--amber)}.c-web{--acc:var(--cyan)}.c-sw{--acc:#a78bfa}.c-pt{--acc:var(--green)}
+.c-mal{--acc:var(--pink)}.c-re{--acc:var(--amber)}.c-web{--acc:var(--cyan)}.c-sw{--acc:#a78bfa}.c-pt{--acc:var(--green)}.c-pv{--acc:#5b9dff}
 footer{border-top:1px solid var(--line);padding:26px 0;font:13px var(--mono);color:var(--muted)}
 footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
 html[data-theme=light]{--bg:#f3f6fb;--panel:#fff;--line:#d9e1ee;--text:#0b1325;--muted:#5d6a88;--green:#009e63;--cyan:#0679b8;--pink:#c81f9e;--amber:#a86a00;--red:#d91c4a;color-scheme:light}
@@ -91,6 +91,7 @@ html[data-theme=light] .card:hover{box-shadow:0 0 0 1px var(--acc),0 16px 40px r
 html[data-theme=light] .meta span{background:#f6f8fc}
 html[data-theme=light] .meta .sev{color:var(--red);border-color:rgba(217,28,74,.3)}
 html[data-theme=light] .c-sw{--acc:#6d3fe0}
+html[data-theme=light] .c-pv{--acc:#2563eb}
 .theme-toggle{appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-left:22px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:12px var(--mono);vertical-align:middle;transition:color .15s,border-color .15s}
 .theme-toggle:hover{color:var(--green);border-color:var(--green)}
 @media (max-width:900px){.hero{grid-template-columns:minmax(0,1fr);padding-top:44px}.stats{grid-template-columns:repeat(2,1fr)}nav.links a:not(:last-child){display:none}}
@@ -122,6 +123,7 @@ Alero Awani · MSc Cybersecurity @ EPITA Paris
 <span class="c">webapp/</span>    e-commune-audit
 <span style="color:#a78bfa">software/</span>  invest-quack-audit
 <span class="p">pentest/</span>   websecctf-1.0  <span class="m"># login bypass → root</span>
+<span style="color:#5b9dff">privacy/</span>   smartsecure-iot  <span class="m"># LINDDUN + ARX</span>
 <span class="p">alero@portfolio</span>:<span class="c">~</span>$ <span class="cursor"></span></pre>
   </div>
 </section>
@@ -162,6 +164,13 @@ Alero Awani · MSc Cybersecurity @ EPITA Paris
     <h3>WebSecCTF 1.0, login bypass to root</h3>
     <p>WAHH-based pentest of a PHP web app, chaining SQL injection, file inclusion and a web shell to root on the server.</p>
     <div class="meta"><span class="sev">13 findings · 6 high</span><span>SQLi · LFI · RFI</span></div>
+    <span class="open">open report</span>
+  </a>
+  <a class="card c-pv" href="privacy-by-design-smart-home-iot/">
+    <div class="top"><span class="tag">Data Privacy</span><span class="num">#06</span></div>
+    <h3>Privacy by design, smart home IoT</h3>
+    <p>Privacy assessment of a smart home platform, with LINDDUN threat modelling, k-anonymity in ARX, mitigations and the GDPR documents to match.</p>
+    <div class="meta"><span class="sev">11 privacy threats</span><span>LINDDUN</span><span>ARX</span></div>
     <span class="open">open report</span>
   </a>
 </div>
