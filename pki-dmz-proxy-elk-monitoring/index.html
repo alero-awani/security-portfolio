@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{if(localStorage.getItem("theme")!=="dark")document.documentElement.dataset.theme="light"}catch(e){document.documentElement.dataset.theme="light"}</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PKI, DMZ and Proxy Monitoring Lab | Alero Awani</title>
+<meta name="description" content="Securing and monitoring a web server: an HTTPS certificate from my own CA, ELK monitoring of Apache and Squid proxy logs, and a default-deny iptables firewall.">
+<link rel="stylesheet" href="../assets/style.css?v=theme2">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">alero.awani</a>
+  <span><a href="../#reports">Security</a> &nbsp;·&nbsp; <a href="../cloud/">Cloud</a> &nbsp;·&nbsp; <a href="../writing/">Writing</a> &nbsp;·&nbsp; <a href="https://github.com/Alero-Awani">GitHub</a> &nbsp;·&nbsp; <a href="https://www.linkedin.com/in/alero-awani-22ab8817a/">LinkedIn</a><button class="theme-toggle" type="button" aria-label="Switch colour theme"><span class="ic"></span><span class="lb"></span></button></span>
+</div></header>
+<div class="hero"><div class="wrap">
+  <div class="kicker">PKI, DMZ and Proxy · EPITA MSc Computer Security</div>
+  <h1>Securing and Monitoring a Web Server: PKI, ELK, Squid and iptables</h1>
+  <p>A web server built from scratch on an Ubuntu VM, with HTTPS from my own Certificate Authority, Apache and Squid proxy logs monitored in ELK, and a default-deny iptables firewall.</p>
+  <p style="margin-top:8px">Individual project</p>
+  <div class="badges">
+    <span class="badge">OpenSSL · PKI</span>
+    <span class="badge">ELK</span>
+    <span class="badge">Squid</span>
+    <span class="badge">iptables</span>
+    <span class="badge">Linux</span>
+  </div>
+  <div class="btns">
+    <a class="btn" href="PKI_DMZ_Proxy_ELK_Final_Project.pdf">Full report (PDF, 31 pages)</a>
+  </div>
+</div></div>
+<div class="tabbar"><div class="wrap" role="tablist">
+  <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+  <button role="tab" data-tab="report" aria-selected="false">Full Report</button>
+</div></div>
+<main><div class="wrap">
+<div class="grid pane" id="pane-summary">
+<nav class="toc"><b>Summary</b>
+<a class="l2" href="#overview">Overview</a>
+<a class="l2" href="#pki">CA and HTTPS</a>
+<a class="l2" href="#elk">Monitoring with ELK</a>
+<a class="l2" href="#fixes">Problems fixed</a>
+<a class="l2" href="#dmz">Firewall and DMZ</a>
+<a class="l2" href="#next">Next steps</a>
+<a class="l2" href="#about">About this project</a>
+</nav>
+<div>
+<section class="card" id="overview"><h2>Overview</h2><div class="verdict">
+<div class="stat"><small>Inbound ports open</small><b>3</b></div>
+<div class="stat"><small>Kibana charts</small><b>8</b></div>
+<div class="stat"><small>Apache logs stored</small><b>94/94</b></div>
+<div class="stat red"><small>Parse failures after fix</small><b>0</b></div>
+</div>
+<p>I built a small website, <b>alero.local</b>, on an Ubuntu Server VM and took it through the steps a real server needs: an HTTPS certificate signed by my own Certificate Authority, monitoring of its traffic with the ELK stack (Elasticsearch, Logstash, Kibana), a Squid proxy whose logs also go into ELK, and an iptables firewall with a default-deny policy, as if the server sat in a DMZ.</p>
+<p>Everything was done over SSH from my laptop, and tested from it, so the project also covers name resolution, trusting a CA on another machine and reaching Kibana through an SSH tunnel.</p>
+<figure><img src="img/flow.jpg" loading="lazy" alt="Project overview diagram"><figcaption>How the parts fit together: the client, the iptables firewall and the services on the VM</figcaption></figure></section>
+<section class="card" id="pki"><h2>Certificate authority and HTTPS</h2>
+<ul>
+<li>Created a private CA with OpenSSL (passphrase-protected key, self-signed <code>ROOT CA</code> certificate valid 1024 days).</li>
+<li>Signed a one-year certificate for alero.local with Subject Alternative Names for <code>alero.local</code> and <code>*.alero.local</code>, and server-only key usage.</li>
+<li>Added an Apache virtual host on port 443, then trusted the CA in Firefox <b>for websites only</b>, which turned <code>SEC_ERROR_UNKNOWN_ISSUER</code> into a verified HTTPS connection.</li>
+</ul></section>
+<section class="card" id="elk"><h2>Monitoring with ELK</h2>
+<ul>
+<li>Wrote Logstash pipelines that parse Apache logs with grok, including <code>ssl_access.log</code> so HTTPS visits are not missed, and keep Apache and Squid events apart with type conditions.</li>
+<li>Kept Elasticsearch and Kibana on localhost (they run without authentication) and reached Kibana only through an SSH tunnel.</li>
+<li>Built an <b>alero.local</b> dashboard with 8 charts: status codes, traffic over time, top client IPs, HTTP vs HTTPS, and four Squid charts (cache status, top URLs, proxy clients, GET vs CONNECT).</li>
+</ul></section>
+<section class="card" id="fixes"><h2>Problems I found and fixed</h2>
+<table><tr><th>Problem</th><th>Cause</th><th>Fix</th></tr>
+<tr><td>Logstash crash-looping (restart counter 6)</td><td>A config test run as root left root-owned files in its log and data folders</td><td><code>chown</code> back to the logstash user</td></tr>
+<tr><td>Every Squid event tagged <code>_grokparsefailure</code></td><td>The guide's pattern <code>%{NUMBER}.%{NUMBER}</code> can never match a decimal timestamp</td><td>New grok pattern, 0 failures and real request times</td></tr>
+<tr><td>188 Apache documents for 94 log lines</td><td><code>sincedb_path => "/dev/null"</code> re-read the files on every restart</td><td>Removed it and rebuilt the indices, 94 lines = 94 documents</td></tr>
+<tr><td>HTTPS proxy lines not parsed</td><td><code>CONNECT host:443</code> and cache hits do not fit the URI and IP patterns</td><td>Used <code>NOTSPACE</code> for those fields</td></tr>
+</table></section>
+<section class="card" id="dmz"><h2>Firewall and DMZ</h2>
+<ul>
+<li>Default <b>DROP</b> on INPUT, OUTPUT and FORWARD, set last so the SSH session stayed up.</li>
+<li>Inbound only SSH, HTTP and HTTPS (22, 80, 443). Outbound only DNS, HTTP and HTTPS.</li>
+<li>Verified from the laptop that Elasticsearch (9200) and the proxy (3128) time out, while the website still answers 200. Rules saved to <code>/etc/iptables/rules.v4</code> so they survive a reboot.</li>
+</ul></section>
+<section class="card" id="next"><h2>What I would add next</h2>
+<ul>
+<li>Turn on Elastic security with roles, and TLS between the ELK components.</li>
+<li>Redirect HTTP to HTTPS with HSTS, and move to a two-level CA with an offline root and revocation (CRL or OCSP).</li>
+<li>Split the web server and ELK into separate network zones for a real DMZ, add Kibana alerts, and harden SSH with keys and Fail2ban.</li>
+</ul></section>
+<section class="card" id="about"><h2>About this project</h2><p>Final project for the PKI, DMZ and Proxy course of the EPITA MSc Computer Security (Fall 2026), by <b>Alero Awani</b>. The full report, with every step, screenshot and explanation, is in the <a href="#report" data-tab="report">Full Report</a> tab and as a <a href="PKI_DMZ_Proxy_ELK_Final_Project.pdf">PDF (31 pages)</a>.</p></section>
+</div>
+</div>
+
+<div class="grid pane" id="pane-report" hidden>
+<nav class="toc"><b>Table of contents</b>
+<a class="l2" href="#r1">Introduction</a>
+<a class="l2" href="#r2">Environment</a>
+<a class="l2" href="#r3">1. Local domain setup and SSL/TLS certificate</a>
+<a class="l3" href="#r3-1">1.1 Local domain (site) setup</a>
+<a class="l3" href="#r3-2">1.2 SSL/TLS certificate signed by a local Certificate Authority (CA)</a>
+<a class="l3" href="#r3-3">1.3 Apache HTTPS configuration and browser test</a>
+<a class="l2" href="#r4">2. ELK stack implementation and Apache log ingestion</a>
+<a class="l3" href="#r4-1">2.1 Elasticsearch</a>
+<a class="l3" href="#r4-2">2.2 Kibana and Logstash</a>
+<a class="l3" href="#r4-3">2.3 Kibana dashboard</a>
+<a class="l2" href="#r5">3. Integrating Squid proxy with ELK</a>
+<a class="l3" href="#r5-1">3.1 Squid installation and configuration</a>
+<a class="l3" href="#r5-2">3.2 Squid log ingestion and visualization</a>
+<a class="l2" href="#r6">4. DMZ setup with iptables</a>
+<a class="l3" href="#r6-1">Answers to the questions</a>
+<a class="l2" href="#r7">5. Security considerations</a>
+<a class="l3" href="#r7-1">5.1 SSL/TLS setup</a>
+<a class="l3" href="#r7-2">5.2 DMZ implementation</a>
+<a class="l3" href="#r7-3">5.3 User access to Kibana</a>
+<a class="l3" href="#r7-4">5.4 Squid proxy and the logs themselves</a>
+<a class="l2" href="#r8">6. Future improvements</a>
+<a class="l2" href="#r9">7. Conclusion</a>
+<a class="l3" href="#r9-1">7.1 Why this project was needed</a>
+<a class="l3" href="#r9-2">7.2 What I observed in general</a>
+<a class="l3" href="#r9-3">7.3 What the collected logs show</a>
+<a class="l2" href="#r10">8. Declaration on the use of AI</a>
+</nav>
+<div class="report">
+<section class="card" id="r1"><h2>Introduction</h2>
+<p>In this project I set up a website (alero.local), secured it with HTTPS using my own Certificate Authority, monitored its traffic with the Elasticsearch, Logstash and Kibana (ELK) stack, added a Squid proxy, and protected the server with an iptables firewall.</p>
+<p>I added the Squid proxy because it sits between users and the internet, so all their web traffic goes through one point. This lets me control who can browse, cache pages so they load faster, and log every request. I sent these logs to ELK as well, so the dashboard shows both the traffic coming to my website and the web traffic going out through the proxy.</p>
+<figure><img src="img/flow.jpg" loading="lazy" alt="Project overview diagram"><figcaption>Project overview: the host machine, the iptables firewall and the services on the Ubuntu VM</figcaption></figure>
+</section>
+<section class="card" id="r2"><h2>Environment</h2>
+<p>I used an Ubuntu Server VM with no graphical interface, so I ran the commands over SSH from my Mac and tested the website in Firefox on my Mac (Figure 1).</p>
+<figure><img src="img/fig01.jpg" loading="lazy" alt="Figure 1. SSH session to the VM showing its IP address, Ubuntu version and memory"><figcaption>Figure 1. SSH session to the VM showing its IP address, Ubuntu version and memory</figcaption></figure>
+<table><tr><th><b>Component</b></th><th><b>Details</b></th></tr><tr><td>Operating system</td><td>Ubuntu 24.04.5 LTS (noble), kernel 6.8.0, aarch64 (ARM)</td></tr><tr><td>Memory</td><td>7.7 GiB RAM, 2.1 GiB swap</td></tr><tr><td>Network</td><td>Interface enp0s1, IP 192.168.64.5/24</td></tr><tr><td>Access</td><td>SSH from the host Mac (192.168.64.1)</td></tr><tr><td>Browser</td><td>Firefox on the host Mac</td></tr></table>
+</section>
+<section class="card" id="r3"><h2>1. Local domain setup and SSL/TLS certificate</h2>
+<h3 id="r3-1">1.1 Local domain (site) setup</h3>
+<p>First of all, I added alero.local to my Mac&#x27;s /etc/hosts file, because I test the site from my Mac and the Mac needs to know that alero.local is the VM (Figure 2).</p>
+<figure><img src="img/fig02.jpg" loading="lazy" alt="Figure 2. Adding alero.local to the Mac&#x27;s /etc/hosts, pointing to the VM (192.168.64.5)"><figcaption>Figure 2. Adding alero.local to the Mac&#x27;s /etc/hosts, pointing to the VM (192.168.64.5)</figcaption></figure>
+<p><b>Alternative: </b>I could have installed a graphical interface on the VM and used Firefox there. I tested from my Mac instead, which kept the server lightweight for ELK and let me practise real networking: name resolution through the hosts file, trusting the CA on another machine, and reaching Kibana through an SSH tunnel.</p>
+<p>I installed Apache and created a virtual host for alero.local, because Apache needs to know which folder to serve for this name and where to log the requests (Figure 3).</p>
+<figure><img src="img/fig03.jpg" loading="lazy" alt="Figure 3. Apache virtual host configuration for alero.local on port 80"><figcaption>Figure 3. Apache virtual host configuration for alero.local on port 80</figcaption></figure>
+<ul><li><b>ServerName</b>: the site&#x27;s name.</li><li><b>DocumentRoot</b>: the folder with the site&#x27;s files.</li><li><b>CustomLog</b>: logs every request to access.log. ELK reads this file in Part 2.</li></ul>
+<p>I added a simple index.html page, because without it Apache shows a list of the files in the folder.</p>
+<p>After opening http://alero.local in Firefox, the page loaded from the VM (Figure 4).</p>
+<figure><img src="img/fig04.jpg" loading="lazy" alt="Figure 4. http://alero.local served by Apache, marked Not Secure because it uses plain HTTP"><figcaption>Figure 4. http://alero.local served by Apache, marked Not Secure because it uses plain HTTP</figcaption></figure>
+<p>I noticed Firefox marks the site <b>Not Secure</b>. This is because the site uses plain HTTP, so the traffic is not encrypted.</p>
+<h3 id="r3-2">1.2 SSL/TLS certificate signed by a local Certificate Authority (CA)</h3>
+<p>I created a Certificate Signing Request (CSR) for the site, because this is what a CA signs. It contains the site&#x27;s public key and name, and I set the Common Name to alero.local so it matches the site (Figure 5).</p>
+<figure><img src="img/fig05.jpg" loading="lazy" alt="Figure 5. Creating the CSR for alero.local, with the Common Name set to alero.local"><figcaption>Figure 5. Creating the CSR for alero.local, with the Common Name set to alero.local</figcaption></figure>
+<p>I left the challenge password empty, because it does not protect the key and is stored in the CSR without encryption.</p>
+<p>I created the CA&#x27;s private key and protected it with a passphrase, because anyone with this key could create certificates that my browser would trust (Figure 6).</p>
+<figure><img src="img/fig06.jpg" loading="lazy" alt="Figure 6. Generating the CA&#x27;s 2048-bit RSA private key, encrypted with a passphrase"><figcaption>Figure 6. Generating the CA&#x27;s 2048-bit RSA private key, encrypted with a passphrase</figcaption></figure>
+<p><b>Alternative:</b> <code>-aes256</code> would be stronger than <code>-des3</code>, which uses the old Triple DES cipher.</p>
+<p>I created the CA&#x27;s root certificate (myCA.pem). The CA signs its own certificate, and this is the certificate the browser will trust (Figure 7).</p>
+<figure><img src="img/fig07.jpg" loading="lazy" alt="Figure 7. Creating the self-signed root certificate of the local CA, with the Common Name ROOT CA"><figcaption>Figure 7. Creating the self-signed root certificate of the local CA, with the Common Name ROOT CA</figcaption></figure>
+<p>I set the Common Name to ROOT CA because it is the CA&#x27;s name: it appears as the <b>Issuer</b> of every certificate the CA signs. It also had to be different from the site&#x27;s name. A certificate whose Subject and Issuer are identical is treated as self-signed, so if both were alero.local, the site certificate would look like its own root and the chain check would fail.</p>
+<p>I wrote SAN.cnf (OpenSSL config file that holds the Subject Alternative Name settings) with the extensions to add to the site certificate (Figure 8).</p>
+<figure><img src="img/fig08.jpg" loading="lazy" alt="Figure 8. SAN.cnf: key usage, extended key usage and Subject Alternative Names for alero.local"><figcaption>Figure 8. SAN.cnf: key usage, extended key usage and Subject Alternative Names for alero.local</figcaption></figure>
+<ul><li><b>subjectAltName</b>: the names the certificate is valid for. I added it because browsers only check these names; without it Firefox shows SSL_ERROR_BAD_CERT_DOMAIN.</li><li><b>keyUsage</b> and <b>extendedKeyUsage = serverAuth</b>: the certificate can only be used for a web server.</li><li>I listed both alero.local and *.alero.local, because the wildcard only covers subdomains like www.alero.local.</li></ul>
+<p>I signed the site&#x27;s CSR with my CA. This created the real certificate, alero.local.crt, valid for one year. OpenSSL asked for the CA passphrase because signing uses the CA&#x27;s private key (Figure 9).</p>
+<figure><img src="img/fig09.jpg" loading="lazy" alt="Figure 9. Signing the alero.local CSR with the local CA"><figcaption>Figure 9. Signing the alero.local CSR with the local CA</figcaption></figure>
+<p>The message <b>Certificate request self-signature ok</b> is because OpenSSL first checks that the CSR was signed with the site&#x27;s private key, which proves the request came from the owner of the key.</p>
+<p>The State shows <code>\C3\83\C2\8Ele-de-France</code> instead of Île-de-France. This is because OpenSSL did not read the accented Î correctly. It only changes how the name is displayed.</p>
+<p><b>Alternative:</b> The <code>-utf8</code> option, or typing Ile-de-France without the accent, avoids this.</p>
+<p>I verified the certificate and displayed its details to check that everything was correct (Figure 10).</p>
+<figure><img src="img/fig10.jpg" loading="lazy" alt="Figure 10. Verifying alero.local.crt against the local CA and displaying its issuer, subject, validity and SAN"><figcaption>Figure 10. Verifying alero.local.crt against the local CA and displaying its issuer, subject, validity and SAN</figcaption></figure>
+<ul><li><b>OK</b>: the certificate was signed by my CA (chain of trust ROOT CA → alero.local).</li><li><b>issuer</b> ROOT CA, <b>subject</b> alero.local.</li><li>Valid from 12 October 2026 to 12 October 2027.</li><li><b>SAN</b>: alero.local and *.alero.local, so SAN.cnf was applied.</li></ul>
+<p>The CA is valid for 1024 days and the site certificate for 365, because a CA must stay valid longer than the certificates it signs.</p>
+<h3 id="r3-3">1.3 Apache HTTPS configuration and browser test</h3>
+<p>I added a second virtual host on port 443, because HTTPS uses a different port from HTTP and needs extra settings: SSLEngine on, the certificate and the private key. Both virtual hosts serve the same site.</p>
+<pre>$ cat /etc/apache2/sites-available/alero.local-ssl.conf
+&lt;IfModule mod_ssl.c&gt;
+  &lt;VirtualHost _default_:443&gt;
+    ServerAdmin webmaster@alero.local
+    ServerName alero.local
+    DocumentRoot /var/www/alero.local</pre>
+<pre>    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog ${APACHE_LOG_DIR}/ssl_access.log combined</pre>
+<pre>    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/alero.local.crt
+    SSLCertificateKeyFile /etc/ssl/private/alero.local.key
+    SSLCACertificateFile /etc/ssl/certs/myCA.pem</pre>
+<pre>    &lt;FilesMatch &quot;\.(cgi|shtml|phtml|php)$&quot;&gt;
+      SSLOptions +StdEnvVars
+    &lt;/FilesMatch&gt;
+    &lt;Directory /usr/lib/cgi-bin&gt;
+      SSLOptions +StdEnvVars
+    &lt;/Directory&gt;
+  &lt;/VirtualHost&gt;
+&lt;/IfModule&gt;</pre>
+<p>I restarted Apache to load the SSL module and the new site, then checked that it was running (Figure 11).</p>
+<figure><img src="img/fig11.jpg" loading="lazy" alt="Figure 11. Apache restarted and running after enabling HTTPS"><figcaption>Figure 11. Apache restarted and running after enabling HTTPS</figcaption></figure>
+<p>When I restarted Apache, I saw the warning <b>AH00558: Could not reliably determine the server&#x27;s fully qualified domain name</b>. This is because Apache has no global ServerName set. It does not stop the site from working.</p>
+<p>Solution: Adding ServerName localhost to the global Apache configuration removes this warning.</p>
+<p>When I went to https://alero.local, I saw the error <b>SEC_ERROR_UNKNOWN_ISSUER</b> (Figure 12). This is because Firefox does not know my ROOT CA yet, so it cannot trust the certificate it signed.</p>
+<figure><img src="img/fig12.jpg" loading="lazy" alt="Figure 12. Firefox warning for https://alero.local: SEC_ERROR_UNKNOWN_ISSUER"><figcaption>Figure 12. Firefox warning for https://alero.local: SEC_ERROR_UNKNOWN_ISSUER</figcaption></figure>
+<p>This error is because the certificate is valid and correctly signed, but by ROOT CA, which Firefox has never heard of. Firefox only trusts certificates issued by CAs in its list. The error details confirm this: <b>Peer&#x27;s Certificate issuer is not recognized</b> (Figure 13).</p>
+<figure><img src="img/fig13.jpg" loading="lazy" alt="Figure 13. Error details: the certificate&#x27;s issuer is not recognized by Firefox"><figcaption>Figure 13. Error details: the certificate&#x27;s issuer is not recognized by Firefox</figcaption></figure>
+<p>In the next step I add ROOT CA to Firefox&#x27;s list. I did not click &quot;Proceed to alero.local (Risky)&quot;, because that only creates an exception for this one site instead of trusting my CA.</p>
+<p>I copied the CA certificate (myCA.pem) from the VM to my Mac with <code>scp</code>, because Firefox runs on my Mac. Only the public certificate was copied; the CA&#x27;s private key stayed on the VM.</p>
+<p>I imported myCA.pem in Firefox under Settings → Certificates → View Certificates → Authorities → Import. Firefox asked if I wanted to trust &quot;ROOT CA&quot;, and I ticked <b>Trust this CA to identify websites</b> (Figure 14).</p>
+<figure><img src="img/fig14.jpg" loading="lazy" alt="Figure 14. Importing the local CA into Firefox and trusting ROOT CA to identify websites"><figcaption>Figure 14. Importing the local CA into Firefox and trusting ROOT CA to identify websites</figcaption></figure>
+<p>I only ticked the websites option, because my CA is only used to sign the web server&#x27;s certificate. Trusting it for email would give it more power than it needs.</p>
+<p>I noticed the list behind the dialog already contains CAs marked <b>Builtin Object Token</b>. These are the root CAs that come with Firefox. Mine had to be added by hand, which is why Firefox did not trust alero.local before.</p>
+<p>After refreshing https://alero.local, the warning was gone and Firefox showed the secure shield icon instead of &quot;Not Secure&quot; (Figure 15).</p>
+<figure><img src="img/fig15.jpg" loading="lazy" alt="Figure 15. https://alero.local loading without any warning after trusting ROOT CA"><figcaption>Figure 15. https://alero.local loading without any warning after trusting ROOT CA</figcaption></figure>
+<p>This is because Firefox now trusts ROOT CA, and ROOT CA signed the alero.local certificate. The connection is encrypted and the site&#x27;s identity is verified.</p>
+<p>After clicking the shield icon, Firefox showed <b>You are securely connected to this site</b> and <b>Verified by EPITA</b> (Figure 16).</p>
+<figure><img src="img/fig16.jpg" loading="lazy" alt="Figure 16. Firefox connection details for alero.local: secure connection, verified by EPITA"><figcaption>Figure 16. Firefox connection details for alero.local: secure connection, verified by EPITA</figcaption></figure>
+<p>I noticed Firefox shows &quot;Verified by EPITA&quot; and not &quot;ROOT CA&quot;. This is because Firefox displays the Organization (O = EPITA) of the CA, not its Common Name.</p>
+<p>I also noticed the message <b>Mozilla does not recognize this certificate issuer</b>. This is because ROOT CA is not one of the CAs that come with Firefox; I added it myself.</p>
+<p>I opened the certificate viewer to check the certificate the browser received (Figure 17).</p>
+<figure><img src="img/fig17.jpg" loading="lazy" alt="Figure 17. Certificate viewer for alero.local: subject, issuer ROOT CA, validity, SAN and RSA 4096-bit key"><figcaption>Figure 17. Certificate viewer for alero.local: subject, issuer ROOT CA, validity, SAN and RSA 4096-bit key</figcaption></figure>
+<ul><li><b>Subject</b>: alero.local, and <b>Issuer</b>: ROOT CA. The two tabs at the top show the chain: ROOT CA → alero.local.</li><li><b>Validity</b>: 12 October 2026 to 12 October 2027, the same as in the openssl output.</li><li><b>Subject Alt Names</b>: alero.local and *.alero.local.</li><li><b>Public Key</b>: RSA 4096 bits, from the site key I generated.</li></ul>
+<p>I noticed the State/Province shows <b>Ãle-de-France</b>. This is the same accent problem I saw when signing the certificate: the Î was stored incorrectly, so Firefox displays it wrongly too.</p>
+</section>
+<section class="card" id="r4"><h2>2. ELK stack implementation and Apache log ingestion</h2>
+<p>In this part, the goal is to set up the ELK stack to monitor the web server. Every visit to alero.local is written to Apache&#x27;s log files; ELK collects these logs, stores them and shows them as searchable data and charts.</p>
+<p>The three tools work as a chain: <b>Logstash</b> (reads and parses) → <b>Elasticsearch</b> (stores) → <b>Kibana</b> (displays) (Figure 18).</p>
+<figure><img src="img/fig18.jpg" loading="lazy" alt="Figure 18. ELK pipeline: Apache logs are read and parsed by Logstash, stored in Elasticsearch and displayed in Kibana"><figcaption>Figure 18. ELK pipeline: Apache logs are read and parsed by Logstash, stored in Elasticsearch and displayed in Kibana</figcaption></figure>
+<ul><li><b>Logstash</b> reads the Apache log files and splits each line into fields (IP address, URL, status code, browser…).</li><li><b>Elasticsearch</b> stores these fields and indexes them, so they can be searched quickly.</li><li><b>Kibana</b> is the web interface used to search the logs and build dashboards. I open it from Firefox on my Mac through an SSH tunnel.</li></ul>
+<h3 id="r4-1">2.1 Elasticsearch</h3>
+<p>After starting Elasticsearch, I sent a request to it with <code>curl -X GET localhost:9200</code> to check that it was running (Figure 19).</p>
+<figure><img src="img/fig19.jpg" loading="lazy" alt="Figure 19. Elasticsearch answering on localhost:9200, version 7.17.29"><figcaption>Figure 19. Elasticsearch answering on localhost:9200, version 7.17.29</figcaption></figure>
+<p>Elasticsearch answered with its name (alero, the VM&#x27;s hostname), its cluster name and its version. This shows the service is running and listening on port 9200.</p>
+<p>I noticed the version is <b>7.17.29</b>, not 7.17.26 like in the guide. This is because apt installs the latest 7.17 release. This is not a problem as long as Kibana and Logstash are the same version, which apt also installs from the same repository.</p>
+<h3 id="r4-2">2.2 Kibana and Logstash</h3>
+<p>I created the Logstash pipeline for Apache in /etc/logstash/conf.d/apache.conf, then displayed it with <code>cat</code> to check it (Figure 20).</p>
+<figure><img src="img/fig20.jpg" loading="lazy" alt="Figure 20. Logstash pipeline for the Apache logs (apache.conf)"><figcaption>Figure 20. Logstash pipeline for the Apache logs (apache.conf)</figcaption></figure>
+<ul><li><b>input</b>: Logstash reads the Apache log files from the beginning. <code>sincedb_path =&gt; &quot;/dev/null&quot;</code> makes it forget its position, so the whole file is read again at each restart.</li><li><b>filter</b>: <code>grok</code> with the COMBINEDAPACHELOG pattern splits each log line into fields (client IP, date, request, status code, size, browser…), and <code>date</code> uses the time of the request as the event time.</li><li><b>output</b>: the parsed events are sent to Elasticsearch on localhost:9200.</li></ul>
+<p>I added ssl_access.log to the input, because the guide only reads access.log. My HTTPS visits are written to ssl_access.log (set in the SSL virtual host), so without it they would not appear in Kibana.</p>
+<p>I also added <code>type =&gt; &quot;apache_access&quot;</code> and <code>if [type]</code> conditions. This is because Logstash joins every file in conf.d into one pipeline; when I add the Squid pipeline in Part 3, these conditions keep the Apache and Squid logs separate.</p>
+<p>I generated some traffic to the site with curl (normal pages and a page that does not exist), then checked the status of the three services (Figure 21).</p>
+<figure><img src="img/fig21.jpg" loading="lazy" alt="Figure 21. Status of Elasticsearch, Kibana and Logstash: Logstash keeps restarting (restart counter at 6)"><figcaption>Figure 21. Status of Elasticsearch, Kibana and Logstash: Logstash keeps restarting (restart counter at 6)</figcaption></figure>
+<p>Elasticsearch and Kibana were running. However, I noticed Logstash had only been running for 3 seconds and the log said <b>restart counter is at 6</b>, so it was crashing and being restarted again and again.</p>
+<p>I checked its log with journalctl:</p>
+<pre>$ sudo journalctl -u logstash -n 40 --no-pager | grep -iE &quot;error|denied|permission|fatal&quot;
+main ERROR Null object returned for RollingFile in Appenders.
+main ERROR Unable to locate appender &quot;plain_rolling&quot; for logger config &quot;root&quot;
+main ERROR Unable to locate appender &quot;deprecation_plain_rolling&quot; for logger config &quot;deprecation&quot;
+[FATAL][org.logstash.Logstash] Logstash stopped processing because of an error: (SystemExit) exit</pre>
+<p>This error is because I ran the configuration test with sudo, so as root. That run created files in /var/log/logstash and /var/lib/logstash owned by root. The Logstash service runs as the logstash user, so it could not write its log files or its data and stopped with a FATAL error.</p>
+<p>I fixed it by giving both folders back to the logstash user, then restarted the service:</p>
+<pre>$ sudo systemctl stop logstash
+$ sudo chown -R logstash:logstash /var/lib/logstash /var/log/logstash
+$ sudo systemctl start logstash</pre>
+<p>After the fix, I checked the three services again. Elasticsearch, Kibana and Logstash were all <b>active (running)</b>, and Logstash had been up for almost 2 minutes with no new restart (Figure 22).</p>
+<figure><img src="img/fig22.jpg" loading="lazy" alt="Figure 22. Elasticsearch, Kibana and Logstash all active (running) after the fix"><figcaption>Figure 22. Elasticsearch, Kibana and Logstash all active (running) after the fix</figcaption></figure>
+<p>The Logstash log also shows that the pipeline started, connected to Elasticsearch and created the logstash index (Created rollover alias … 000001).</p>
+<p><b>Alternative:</b> Running the test as the logstash user (<code>sudo -u logstash /usr/share/logstash/bin/logstash --path.settings /etc/logstash -t</code>) avoids this problem.</p>
+<h3 id="r4-3">2.3 Kibana dashboard</h3>
+<p>Kibana only listens on the VM&#x27;s localhost, so I opened an SSH tunnel from my Mac with <code>ssh -L 5601:localhost:5601 alero@192.168.64.5</code>. This forwards port 5601 on my Mac to Kibana on the VM through the encrypted SSH connection.</p>
+<p>I then opened http://localhost:5601 in Firefox on my Mac, and Kibana&#x27;s welcome page loaded (Figure 23).</p>
+<figure><img src="img/fig23.jpg" loading="lazy" alt="Figure 23. Kibana welcome page, opened from the Mac through the SSH tunnel"><figcaption>Figure 23. Kibana welcome page, opened from the Mac through the SSH tunnel</figcaption></figure>
+<p>I clicked <b>Explore on my own</b>, because integrations are for collecting data with Elastic Agent. My data already comes from Logstash.</p>
+<p>I noticed Kibana opened directly, without asking for a username or password. This is because security is not enabled in this ELK setup, so anyone who can reach port 5601 can see all the logs. This is why I keep Kibana on localhost and only reach it through SSH.</p>
+<p>I created an index pattern <b>logstash-</b>* with <b>@timestamp</b> as the time field, under Stack Management → Index Patterns (Figure 24).</p>
+<figure><img src="img/fig24.jpg" loading="lazy" alt="Figure 24. Index pattern logstash-* created, with @timestamp as the time field and 42 fields"><figcaption>Figure 24. Index pattern logstash-* created, with @timestamp as the time field and 42 fields</figcaption></figure>
+<p>I did this because Kibana needs to know which Elasticsearch indices to read. Logstash stores the Apache logs in indices named logstash-…, so the pattern logstash-* matches them. The time field lets me filter the logs by date.</p>
+<p>I noticed Kibana found <b>42 fields</b>. These are the fields grok created from each log line, such as agent, auth and clientip. I also noticed text fields like agent have a second version, agent.keyword. This is because text fields are split into words for searching, while the keyword version keeps the whole value, which is what charts use to count and group.</p>
+<p>I created a pie chart in Visualize Library → Lens, slicing the requests by <b>response.keyword</b>, the HTTP status code (Figure 25).</p>
+<figure><img src="img/fig25.jpg" loading="lazy" alt="Figure 25. Lens pie chart of HTTP status codes: 200 (50%) and 404 (50%)"><figcaption>Figure 25. Lens pie chart of HTTP status codes: 200 (50%) and 404 (50%)</figcaption></figure>
+<p>I used response.keyword and not response, because charts need the keyword version of a field to group values.</p>
+<p>I noticed the chart is exactly 50% <b>200</b> and 50% <b>404</b>. This is because my test loop sent the same number of requests to the home page (which exists, so 200 OK) and to /nothere (which does not exist, so 404 Not Found).</p>
+<p>This chart is useful for monitoring: a sudden rise in 404 errors can mean broken links, or someone scanning the server for hidden pages.</p>
+<p>I then created three more charts and saved all four to a dashboard called <b>alero.local</b>, so the web server&#x27;s activity can be seen on one screen (Figure 26).</p>
+<figure><img src="img/fig26.jpg" loading="lazy" alt="Figure 26. alero.local dashboard: Status Codes, Traffic Over Time, Top Visitors (Client IP) and HTTP vs HTTPS"><figcaption>Figure 26. alero.local dashboard: Status Codes, Traffic Over Time, Top Visitors (Client IP) and HTTP vs HTTPS</figcaption></figure>
+<table><tr><th><b>Chart</b></th><th><b>What it shows</b></th></tr><tr><td>Status Codes</td><td>The HTTP status codes returned by Apache (response.keyword)</td></tr><tr><td>Traffic Over Time</td><td>The number of requests every 30 seconds (@timestamp)</td></tr><tr><td>Top Visitors (Client IP)</td><td>The IP addresses that sent the most requests (clientip.keyword)</td></tr><tr><td>HTTP vs HTTPS</td><td>Which log file each request came from (path.keyword): access.log for HTTP, ssl_access.log for HTTPS</td></tr></table>
+<p>I noticed a new status code, <b>304</b> (6.98%). This is because of my Firefox visits: Firefox had the page in its cache and asked Apache if it had changed. Apache answered 304 Not Modified, so the page was not sent again.</p>
+<p>In Top Visitors, I noticed <b>127.0.0.1</b> sent 40 requests and <b>192.168.64.1</b> sent 3. This is because 127.0.0.1 is the VM itself (my curl tests) and 192.168.64.1 is my Mac (Firefox).</p>
+<p>In HTTP vs HTTPS, I noticed <b>53.49%</b> of requests came from ssl_access.log and 46.51% from access.log. This is because my curl loop sent the same number of HTTP and HTTPS requests, and my 3 Firefox visits used HTTPS. Without adding ssl_access.log to the Logstash input, the HTTPS half would be missing.</p>
+<p>All four charts agree: 43 requests in total, 40 from curl and 3 from Firefox. Traffic Over Time shows them in short bursts, matching when I ran my tests.</p>
+</section>
+<section class="card" id="r5"><h2>3. Integrating Squid proxy with ELK</h2>
+<h3 id="r5-1">3.1 Squid installation and configuration</h3>
+<p>In this part, the goal is to add a proxy server and monitor it with ELK. A proxy is a middleman: users send their web requests to Squid, and Squid fetches the pages for them. Companies use proxies to control and log internet access.</p>
+<p>I backed up squid.conf, then used grep to find the lines the guide asks to change (Figure 27).</p>
+<figure><img src="img/fig27.jpg" loading="lazy" alt="Figure 27. Squid configuration lines for localnet, localhost and http_port, found with grep"><figcaption>Figure 27. Squid configuration lines for localnet, localhost and http_port, found with grep</figcaption></figure>
+<p>I used grep and sed instead of opening the file in an editor, because squid.conf is about 9,000 lines long, mostly comments.</p>
+<p>I noticed the <b>acl localnet src</b> lines were already active. This is because Squid 6.14 enables the local network definitions by default. I also noticed the line numbers are different from the guide (1604 and 2179 instead of 1552 and 2106), because the guide was written for an older Squid version.</p>
+<p>I uncommented line 1625, checked the configuration and restarted Squid. The active http_access rules now include http_access allow localnet, before http_access deny all:</p>
+<pre>$ grep -n &quot;^http_access&quot; /etc/squid/squid.conf
+1592:http_access deny !Safe_ports
+1595:http_access deny CONNECT !SSL_ports
+1598:http_access allow localhost manager
+1599:http_access deny manager
+1604:http_access allow localhost
+1612:http_access deny to_localhost
+1616:http_access deny to_linklocal
+1625:http_access allow localnet
+1628:http_access deny all</pre>
+<pre>$ sudo systemctl status squid --no-pager | head -5
+● squid.service - Squid Web Proxy Server
+     Active: active (running) since Mon 2026-10-12 15:02:24 UTC; 13ms ago</pre>
+<p>To check the localnet rule, I used the proxy from my Mac (192.168.64.1) with <code>curl -x http://192.168.64.5:3128 http://example.com</code>. Squid answered with <b>200</b>, so machines on the local network can now use the proxy (Figure 28).</p>
+<figure><img src="img/fig28.jpg" loading="lazy" alt="Figure 28. Using the proxy from the Mac: Squid returns 200 for http://example.com"><figcaption>Figure 28. Using the proxy from the Mac: Squid returns 200 for http://example.com</figcaption></figure>
+<p>I sent requests through the proxy with <code>curl -x http://localhost:3128</code>: 10 to alero.local, one to example.com and one to https://www.epita.fr. Then I looked at Squid&#x27;s access log (Figure 29).</p>
+<figure><img src="img/fig29.jpg" loading="lazy" alt="Figure 29. Squid access log after sending requests through the proxy"><figcaption>Figure 29. Squid access log after sending requests through the proxy</figcaption></figure>
+<p>Each line shows the time (Unix timestamp), the response time in ms, the client IP, the result and status code, the size, the method, the URL, and where Squid got the page from.</p>
+<p>I noticed the first request to alero.local was <b>TCP_MISS</b>, and the next 9 were <b>TCP_MEM_HIT</b> with 0 ms. This is because Squid saved the page in its memory cache after the first request, so it answered the others itself without contacting Apache (HIER_NONE).</p>
+<p>I noticed the request to epita.fr shows <b>CONNECT www.epita.fr:443</b> and <b>TCP_TUNNEL</b>. This is because the site uses HTTPS: Squid only opens an encrypted tunnel and cannot see the page or the full URL, only the host name and port.</p>
+<p>I also noticed the client IP is <b>::1</b> and not 127.0.0.1. This is because curl connected to localhost over IPv6. ::1 is the IPv6 address of localhost.</p>
+<h3 id="r5-2">3.2 Squid log ingestion and visualization</h3>
+<p>I created a second Logstash pipeline for Squid in /etc/logstash/conf.d/squid.conf (Figure 30).</p>
+<figure><img src="img/fig30.jpg" loading="lazy" alt="Figure 30. Logstash pipeline for the Squid access log (squid.conf)"><figcaption>Figure 30. Logstash pipeline for the Squid access log (squid.conf)</figcaption></figure>
+<ul><li><b>input</b>: reads /var/log/squid/access.log and tags each event with type squid_log.</li><li><b>filter</b>: grok splits each Squid log line into fields (timestamp, response time, client IP, status, size, method, URL, user, destination), and date uses the Unix timestamp as the event time.</li><li><b>output</b>: sends the events to a separate index, squid-logs-&lt;date&gt;, so Squid and Apache logs are stored apart.</li></ul>
+<p>I changed the guide&#x27;s grok pattern because of what I saw in the Squid log: I used <b>NOTSPACE</b> instead of URI and IP, because HTTPS requests are logged as CONNECT www.epita.fr:443 (no http://) and cached requests have HIER_NONE/- (no IP). With the guide&#x27;s URI and IP patterns, these lines would not be parsed.</p>
+<p>I kept the <code>if [type]</code> conditions for the same reason as in Part 2: Logstash joins apache.conf and squid.conf into one pipeline, and without them every log would go through both filters and into both indices.</p>
+<p>I restarted Logstash to load the Squid pipeline, then listed the indices in Elasticsearch (Figure 31).</p>
+<figure><img src="img/fig31.jpg" loading="lazy" alt="Figure 31. Elasticsearch indices: squid-logs-2026.10.12 (13 documents) and logstash-2026.10.12-000001 (188 documents)"><figcaption>Figure 31. Elasticsearch indices: squid-logs-2026.10.12 (13 documents) and logstash-2026.10.12-000001 (188 documents)</figcaption></figure>
+<p>There are now two indices: <b>squid-logs-2026.10.12</b> for Squid and <b>logstash-2026.10.12-000001</b> for Apache, so the two logs are stored separately.</p>
+<p>I noticed the Squid index has exactly <b>13</b> documents. This matches the requests I sent through the proxy: 10 to alero.local, 1 to example.com, 1 to epita.fr and 1 from my Mac.</p>
+<p>I noticed the Apache index has <b>188</b> documents, much more than the 43 requests on my dashboard. This is because of <code>sincedb_path =&gt; &quot;/dev/null&quot;</code>: Logstash forgets where it stopped, so each time I restarted it, it read the Apache log files again from the beginning and stored the same lines again.</p>
+<p>I confirmed this in Discover. The logstash-* index now shows <b>88 hits</b>, and every request appears twice, with the same time but a different _id (Figure 32).</p>
+<figure><img src="img/fig32.jpg" loading="lazy" alt="Figure 32. Discover on logstash-*: each Apache request appears twice after the Logstash restart"><figcaption>Figure 32. Discover on logstash-*: each Apache request appears twice after the Logstash restart</figcaption></figure>
+<p>88 is exactly twice 44: the 43 requests from my dashboard, plus one new request at 16:54:43 from 127.0.0.1 with the agent curl/8.5.0.</p>
+<p>I noticed this new request came from Squid. When I sent 10 requests to alero.local through the proxy, only the first one (TCP_MISS) reached Apache; the other 9 were answered from Squid&#x27;s cache and never appear in Apache&#x27;s log. Squid also passed on curl&#x27;s User-Agent, which is why Apache logged curl/8.5.0.</p>
+<p>The expanded entries also show that grok split each line into fields such as clientip, request, response, agent and path.</p>
+<p><b>Alternative:</b> Removing sincedb_path lets Logstash remember its position in each file, so a restart only reads new lines and does not create duplicates. I applied this later, when fixing the Squid pipeline.</p>
+<p>I also noticed both indices are <b>yellow</b>. This is because Elasticsearch wants to keep a copy (replica) of each index on a second server, and I only have one. The data is complete; only the backup copy is missing.</p>
+<p>I created an index pattern <b>squid-</b>* with @timestamp as the time field, so Kibana can read the Squid index (Figure 33).</p>
+<figure><img src="img/fig33.jpg" loading="lazy" alt="Figure 33. Index pattern squid-* created, with only 18 fields"><figcaption>Figure 33. Index pattern squid-* created, with only 18 fields</figcaption></figure>
+<p>I noticed the pattern only has <b>18 fields</b>, and none of the Squid fields (src_ip, squid_request_status, requested_url…) are in the list. This is because grok could not parse the Squid lines, so each event only kept the raw message and a _grokparsefailure tag.</p>
+<p>The cause is the start of the pattern, <code>%{NUMBER:timestamp}.%{NUMBER}</code>, which also comes from the guide. NUMBER already takes the whole value 1791816883.441, decimals included, and does not give any of it back, so the <code>.%{NUMBER}</code> part has nothing left to match and every line fails.</p>
+<p>I confirmed this in Discover: all <b>13</b> Squid events have the tag <b>_grokparsefailure</b>, and only the raw message is stored (Figure 34).</p>
+<figure><img src="img/fig34.jpg" loading="lazy" alt="Figure 34. Discover on squid-*: all 13 events tagged _grokparsefailure"><figcaption>Figure 34. Discover on squid-*: all 13 events tagged _grokparsefailure</figcaption></figure>
+<p>I also noticed all the events have the same time, 17:07:58, which is when Logstash imported them, not when the requests were made. This is because grok failed, so there was no timestamp field for the date filter to use, and Logstash used the import time instead. That is why the chart shows a single bar.</p>
+<p>I fixed the problems one by one.</p>
+<p><b>1. Grok pattern.</b> I replaced the start of the pattern with <code>%{NUMBER:timestamp}\s+%{INT:response_time}</code>. NUMBER now keeps the whole timestamp with its decimals, and <code>\s+</code> matches the spaces Squid puts before the response time:</p>
+<pre>$ grep -n &quot;match&quot; /etc/logstash/conf.d/squid.conf
+13: match =&gt; { &quot;message&quot; =&gt; &quot;%{NUMBER:timestamp}\s+%{INT:response_time} %{IP:src_ip} %{WORD:squid_request_status}/...</pre>
+<p><b>2. Duplicates.</b> I removed the <code>sincedb_path =&gt; &quot;/dev/null&quot;</code> lines from both pipelines, so Logstash remembers how far it has read in each file and a restart no longer reads everything again. I kept <code>start_position =&gt; &quot;beginning&quot;</code>, so a new file is still read from the start.</p>
+<p><b>3. Old data.</b> I stopped Logstash, deleted the two indices (the 13 broken Squid events and the duplicated Apache events), and started Logstash again so it rebuilt them from the log files:</p>
+<pre>$ sudo systemctl stop logstash
+$ curl -s -X DELETE &#x27;localhost:9200/squid-logs-*,logstash-*&#x27;
+$ sudo systemctl start logstash</pre>
+<pre>Active: active (running) since Mon 2026-10-12 15:52:49 UTC; 1min 30s ago
+[logstash.agent] Pipelines running {:count=&gt;1, :running_pipelines=&gt;[:main], ...}</pre>
+<pre>health status index                       docs.count
+yellow open   squid-logs-2026.10.12              13
+yellow open   logstash-2026.10.12-000001         94</pre>
+<p>I tried to test the configuration as the logstash user first, to avoid the root-owned files problem from Part 2. I noticed it failed inside Logstash&#x27;s own startup code, before reading my configuration. This is because the logstash user cannot write to /usr/share/logstash, where the command-line tool prepares its files. I checked the configuration through the service log instead: <b>Pipelines running</b> with no error.</p>
+<p>I checked that the Apache index has no more duplicates by counting the lines in the log files:</p>
+<pre>$ sudo wc -l /var/log/apache2/access.log /var/log/apache2/ssl_access.log
+  49 /var/log/apache2/access.log
+  45 /var/log/apache2/ssl_access.log
+  94 total</pre>
+<p>94 lines and 94 documents: every Apache request is now stored exactly once.</p>
+<p>I also checked the Squid events directly in Elasticsearch:</p>
+<pre>$ curl -s &#x27;localhost:9200/squid-logs-*/_count?q=tags:_grokparsefailure&#x27;
+{&quot;count&quot;:0, ...}</pre>
+<pre>$ curl -s &#x27;localhost:9200/squid-logs-*/_search?size=1&amp;pretty&#x27;
+  &quot;squid_request_status&quot; : &quot;TCP_MISS&quot;,
+  &quot;@timestamp&quot; : &quot;2026-10-12T14:54:43.441Z&quot;,
+  &quot;requested_url&quot; : &quot;http://alero.local/&quot;,
+  &quot;src_ip&quot; : &quot;::1&quot;,</pre>
+<p>No event failed to parse, the Squid fields have values, and @timestamp is now the real time of the request (14:54:43.441 UTC, the same as 1791816883.441 in the Squid log) instead of the import time.</p>
+<p><b>4. Kibana.</b> I reloaded the squid-* index pattern so Kibana read the fields again. It now has <b>38 fields</b> instead of 18, including the parsed Squid fields such as dst_ip (Figure 35).</p>
+<figure><img src="img/fig35.jpg" loading="lazy" alt="Figure 35. squid-* index pattern after the fix: 38 fields, including the parsed Squid fields"><figcaption>Figure 35. squid-* index pattern after the fix: 38 fields, including the parsed Squid fields</figcaption></figure>
+<p>Finally, I opened the Squid logs in Discover again (Figure 36).</p>
+<figure><img src="img/fig36.jpg" loading="lazy" alt="Figure 36. Discover on squid-* after the fix: parsed fields, no _grokparsefailure, real request times"><figcaption>Figure 36. Discover on squid-* after the fix: parsed fields, no _grokparsefailure, real request times</figcaption></figure>
+<p>Compared with Figure 34, the events no longer have the _grokparsefailure tag, and each one has its parsed fields (src_ip, squid_request_status, http_status_code, requested_url, dst_ip…). They are also back at their real times: 16:54 for my curl tests on the VM and 17:04:19 for the test from my Mac (src_ip 192.168.64.1), instead of all at 17:07:58.</p>
+<p>I noticed dst_ip is <b>-</b> for the TCP_MEM_HIT requests. This is because Squid answered them from its cache, so it did not connect to any server.</p>
+<p>I then created four charts from the squid-* data and added them to the alero.local dashboard, next to the Apache charts (Figure 37).</p>
+<figure><img src="img/fig37.jpg" loading="lazy" alt="Figure 37. Squid charts: Squid Request Status, Top Requested URLs, Proxy Clients and Proxy HTTP Methods"><figcaption>Figure 37. Squid charts: Squid Request Status, Top Requested URLs, Proxy Clients and Proxy HTTP Methods</figcaption></figure>
+<table><tr><th><b>Chart</b></th><th><b>What it shows</b></th></tr><tr><td>Squid Request Status</td><td>How each request was handled: from the cache, fetched from the server, or tunnelled (squid_request_status.keyword)</td></tr><tr><td>Top Requested URLs</td><td>The sites requested through the proxy (requested_url.keyword)</td></tr><tr><td>Proxy Clients</td><td>The machines using the proxy (src_ip.keyword)</td></tr><tr><td>Proxy HTTP Methods</td><td>GET (normal HTTP) or CONNECT (HTTPS tunnel) (http_method.keyword)</td></tr></table>
+<p>In Squid Request Status, I noticed <b>69.23%</b> of requests were <b>TCP_MEM_HIT</b>. This is because 9 of my 10 requests to alero.local were answered from Squid&#x27;s memory cache; only the first one was a TCP_MISS. This shows how a proxy cache saves bandwidth and load on the web server.</p>
+<p>I also noticed the two requests to example.com were both TCP_MISS, even though the second one came 10 minutes later. This is because Squid had not kept a reusable copy of that page, so it fetched it again from the server.</p>
+<p>Proxy Clients shows <b>::1</b> (the VM itself, 12 requests) and <b>192.168.64.1</b> (my Mac, 1 request), which matches the localhost and localnet rules in squid.conf.</p>
+<p>In Proxy HTTP Methods, I noticed <b>92.31% GET</b> and <b>7.69% CONNECT</b>. This is because only the request to https://www.epita.fr used HTTPS. For GET requests Squid sees the full URL and can cache the page; for CONNECT it only opens an encrypted tunnel, so it sees www.epita.fr:443 but not the page, and cannot cache it. That is also why TCP_MEM_HIT only appears for GET requests.</p>
+<p>Today most websites use HTTPS, so most real proxy traffic would be CONNECT tunnels that Squid cannot inspect. Companies that need to see inside use TLS inspection: the proxy decrypts the traffic with its own CA, which must be trusted on users&#x27; machines, like my ROOT CA in Part 1.</p>
+</section>
+<section class="card" id="r6"><h2>4. DMZ setup with iptables</h2>
+<p>In this part, the goal is to protect the server with a firewall, as if it were in a DMZ (a network zone for servers that must be reachable from outside). I used a default-deny approach: block all traffic, then allow only what the server needs.</p>
+<p>I cleared the old rules with <code>iptables -F</code>, added the allow rules, and set the default policies to DROP last (Figure 38).</p>
+<figure><img src="img/fig38.jpg" loading="lazy" alt="Figure 38. iptables rules: allow rules for established traffic, loopback, SSH, HTTP, HTTPS, DNS, then policy DROP"><figcaption>Figure 38. iptables rules: allow rules for established traffic, loopback, SSH, HTTP, HTTPS, DNS, then policy DROP</figcaption></figure>
+<ul><li><b>ESTABLISHED,RELATED</b> (INPUT 1, OUTPUT 1): allows the replies to connections that already exist. I added it first so my SSH session would not be cut.</li><li><b>lo</b> (INPUT 2, OUTPUT 2): allows the VM to talk to itself. Logstash, Kibana and Elasticsearch, and my Squid tests, all use localhost.</li><li><b>INPUT 22, 80, 443</b> on enp0s1: SSH for administration (and the Kibana tunnel), and the website over HTTP and HTTPS.</li><li><b>OUTPUT 53 (UDP and TCP), 80, 443</b> on enp0s1: DNS to look up names, and web access for updates and for Squid to fetch websites.</li><li><b>policy DROP</b> on INPUT, FORWARD and OUTPUT: everything not allowed above is blocked.</li></ul>
+<p>I set the DROP policies last because, if I had set them first, my SSH session would have been blocked before the rules allowing it existed.</p>
+<p>I noticed rule 1 already counted about 5,700 packets while the other rules show 0. This is because all the traffic of my open SSH session matches ESTABLISHED, so it is accepted by the first rule and never reaches the others.</p>
+<p>I also did not follow the guide&#x27;s step 4 command (<code>-A INPUT -i lo</code>), because it only repeats step 3. For outgoing traffic, I used the OUTPUT chain with <code>-o</code>.</p>
+<p>I tested from the VM that the allowed traffic still works (Figure 39).</p>
+<figure><img src="img/fig39.jpg" loading="lazy" alt="Figure 39. Tests on the VM after the firewall: website, proxy to example.com and Elasticsearch all work"><figcaption>Figure 39. Tests on the VM after the firewall: website, proxy to example.com and Elasticsearch all work</figcaption></figure>
+<ul><li><b>https://alero.local</b> answered, so Apache on port 443 still works.</li><li><b>The proxy fetched example.com</b>, so the outgoing DNS (53) and HTTP (80) rules work: Squid could look up the name and download the page.</li><li><b>Elasticsearch on localhost:9200</b> answered, so the loopback rules work and ELK keeps running.</li></ul>
+<p>I then tested from my Mac that a port which is not allowed is blocked. I tried to connect to Elasticsearch&#x27;s port 9200:</p>
+<pre>$ nc -zv -G 3 192.168.64.5 9200
+nc: connectx to 192.168.64.5 port 9200 (tcp) failed: Operation timed out</pre>
+<p>The connection timed out. This is because the INPUT policy is DROP and there is no rule for port 9200, so the firewall silently drops the packets instead of answering. Elasticsearch has no password in this setup, so it must not be reachable from the network.</p>
+<p><b>Alternative:</b> Using REJECT instead of DROP would answer with an error straight away. DROP gives an attacker less information, because a scan cannot tell if the port is closed or if the machine exists at all.</p>
+<p>I also checked the website and the proxy from my Mac:</p>
+<pre>$ curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; https://alero.local
+200
+$ curl -s -o /dev/null -w &quot;%{http_code}\n&quot; --max-time 5 -x http://192.168.64.5:3128 http://example.com
+000</pre>
+<p>The website still answers with <b>200</b>, because port 443 is allowed. The proxy now gives <b>000</b> (no answer within 5 seconds), while the same test returned 200 before the firewall (Figure 28). This is because port 3128 is not in the INPUT rules, so Squid can only be used from the VM itself.</p>
+<p>Finally, I saved the rules to /etc/iptables/rules.v4 so they are loaded again after a reboot (Figure 40).</p>
+<figure><img src="img/fig40.jpg" loading="lazy" alt="Figure 40. Firewall rules saved to /etc/iptables/rules.v4 with iptables-save"><figcaption>Figure 40. Firewall rules saved to /etc/iptables/rules.v4 with iptables-save</figcaption></figure>
+<p>I saved them because iptables rules only live in memory; without this file, a reboot would remove the firewall. The iptables-persistent package loads rules.v4 at boot.</p>
+<p>I noticed the INPUT policy had already dropped <b>23 packets</b> ([23:1424]). These are the connections my tests to ports 9200 and 3128 tried to open from my Mac, which the firewall blocked.</p>
+<p>I also noticed the header says <b>nf_tables</b>. This is because Ubuntu 24.04&#x27;s iptables command is a front-end to nftables, the newer Linux firewall; the rules are written in iptables format but run in nftables.</p>
+<h3 id="r6-1">Answers to the questions</h3>
+<p><b>Is allowing outgoing traffic necessary? Do we need other ports?</b></p>
+<p>Yes. Because the OUTPUT policy is DROP, nothing can leave the server unless a rule allows it. The server needs DNS (port 53, UDP and TCP) to look up names, and HTTP and HTTPS (ports 80 and 443) for system updates and for Squid to fetch websites for its users. My proxy test to example.com (Figure 39) only worked because of these rules. No other outgoing ports are needed. Blocking everything else means that if the server were compromised, malware could not easily connect out on other ports.</p>
+<p><b>Is allowing incoming 80 and 443 necessary? Do we need other ports?</b></p>
+<p>Yes. Ports 80 and 443 are the services the server exists for: the website over HTTP and HTTPS. I also allowed 22 (SSH), because I manage the server remotely and reach Kibana through an SSH tunnel. No other incoming ports are needed: Elasticsearch (9200), Kibana (5601) and Logstash only talk to each other over localhost, and Squid (3128) is only used from the VM itself. Opening them would expose services that have no password. If other machines on the local network needed the proxy, I would allow 3128 only from that network (for example <code>-s 192.168.64.0/24</code>).</p>
+</section>
+<section class="card" id="r7"><h2>5. Security considerations</h2>
+<h3 id="r7-1">5.1 SSL/TLS setup</h3>
+<ul><li>I protected the CA&#x27;s private key with a passphrase (<code>-des3</code>) because anyone holding it could issue certificates that my browser trusts for any site. In a real deployment, I would keep this key offline, as I did with my OpenPGP primary key in Exercise 3.</li><li>I set the site&#x27;s private key to <code>chmod 600</code> (readable by root only) because whoever steals it can impersonate alero.local. It is not encrypted (<code>-nodes</code>) so that Apache can start without asking for a passphrase, which makes these file permissions its only protection.</li><li>I trusted ROOT CA in Firefox only, and only for websites. Firefox keeps its own certificate store, so my Mac&#x27;s other apps do not trust it, and the CA cannot be used to vouch for email.</li><li>A self-made CA is only suitable for a lab or an internal network. Other people&#x27;s browsers do not trust it, and teaching users to accept unknown CAs or click through warnings is a security risk in itself.</li><li>The site is still reachable over plain HTTP on port 80, so a visitor who types http:// gets an unencrypted page.</li></ul>
+<h3 id="r7-2">5.2 DMZ implementation</h3>
+<ul><li>I used a default-deny policy on INPUT, OUTPUT and FORWARD, so any service I forget about stays unreachable instead of exposed.</li><li>Only ports 22, 80 and 443 are open inbound. Elasticsearch (9200), Kibana (5601) and Squid (3128) are blocked from outside, which my tests from the Mac confirmed.</li><li>Outbound traffic is limited to DNS, HTTP and HTTPS. If the server were compromised, malware could not easily connect out on other ports.</li><li>I used DROP rather than REJECT, so a port scan gets no answer and learns less about the machine.</li><li>My setup is a host firewall on one machine. A real DMZ separates networks: the public web server sits in the DMZ, while ELK, which holds sensitive logs, sits in the internal network behind a second firewall.</li></ul>
+<h3 id="r7-3">5.3 User access to Kibana</h3>
+<ul><li>Elasticsearch and Kibana run with their security features disabled. The logs confirm this: Elasticsearch warns that &quot;your cluster could be accessible to anyone&quot;, and Kibana warns that session cookies travel over insecure connections.</li><li>Because there is no login, anyone who can reach port 5601 can read every log and delete data. I limited this by keeping both services on localhost and by reaching Kibana through an SSH tunnel, so only someone with an SSH account on the server can open it.</li><li>This still gives every SSH user full access. There are no separate roles, for example read-only access for an analyst.</li></ul>
+<h3 id="r7-4">5.4 Squid proxy and the logs themselves</h3>
+<ul><li>I only allowed the local network and localhost to use Squid, because an open proxy would let anyone on the internet hide their traffic behind my server.</li><li>For HTTPS sites, Squid only sees the destination (CONNECT www.epita.fr:443), not the pages. This protects users&#x27; privacy, but it also means the proxy cannot filter HTTPS content.</li><li>The logs contain IP addresses, visited URLs and browser details, which are personal data. They have to be protected, kept only as long as needed and accessed only by authorised people.</li></ul>
+</section>
+<section class="card" id="r8"><h2>6. Future improvements</h2>
+<ul><li><b>Enable Elastic security:</b> turn on <code>xpack.security</code>, create user accounts with roles (for example read-only for analysts), and use TLS between Logstash, Elasticsearch and Kibana.</li><li><b>Redirect HTTP to HTTPS and add HSTS,</b> so browsers always use the encrypted site.</li><li><b>Use a two-level CA:</b> keep the root CA offline and sign server certificates with an intermediate CA, and publish a revocation list (CRL) or OCSP so a stolen certificate can be cancelled. For a public site, use a certificate from a trusted CA such as Let&#x27;s Encrypt.</li><li><b>Build a real DMZ:</b> put the web server and ELK on separate machines or network segments, so a compromised web server cannot reach the log database.</li><li><b>Add alerts in Kibana,</b> for example when the number of 404 errors jumps or an unknown IP sends many requests, so problems are noticed without watching the dashboard.</li><li><b>Ship logs with Filebeat</b> instead of reading files directly, and remove <code>sincedb_path =&gt; &quot;/dev/null&quot;</code> so Logstash does not import duplicates after each restart.</li><li><b>Set a log retention policy</b> with Index Lifecycle Management, so old logs are deleted automatically and the disk does not fill up.</li><li><b>Harden Squid:</b> require authentication, and add access rules to block unwanted sites.</li><li><b>Protect SSH:</b> use key-based login only and add Fail2ban to block repeated failed attempts, since SSH is now the way into the server and into Kibana.</li><li><b>Automate the setup</b> with a tool such as Ansible, so the whole environment can be rebuilt the same way and without manual mistakes.</li></ul>
+</section>
+<section class="card" id="r9"><h2>7. Conclusion</h2>
+<h3 id="r9-1">7.1 Why this project was needed</h3>
+<p>I did this project because a website on its own is not enough in a real environment. It also has to be trusted, watched and protected. Each part of the project answers one of these needs:</p>
+<ul><li><b>TLS with my own CA</b> proves the site&#x27;s identity and encrypts its traffic. Without it, anyone on the network could read or change what the browser receives.</li><li><b>ELK</b> gives visibility. Without monitoring, errors, attacks or unusual traffic would go unnoticed, and there would be no record to investigate afterwards.</li><li><b>Squid</b> controls and records the web traffic that leaves the network, which companies use to enforce policies and trace incidents.</li><li><b>iptables</b> reduces what an attacker can reach. Only the ports the server really needs are open, so services like Elasticsearch and Kibana are not exposed.</li></ul>
+<p>Together, these layers give defence in depth: if one layer fails, the others still limit the damage.</p>
+<h3 id="r9-2">7.2 What I observed in general</h3>
+<p>The guide was written for older versions of the tools, so I had to adapt several steps. For example, apt-key is deprecated on Ubuntu 24.04, OpenSSL 3 prints less output, apt installed ELK 7.17.29 instead of 7.17.26, and the Squid line numbers were different.</p>
+<p>I also noticed that most problems came from details the guide does not mention: file permissions (Logstash could not read the logs until I added it to the adm and proxy groups), HTTPS visits being written to ssl_access.log, and Logstash joining all its configuration files into one pipeline. Solving these made me understand how the parts connect, not only how to install them.</p>
+<p>Finally, I noticed that the ELK stack runs with its security features turned off by default. This is why I kept Elasticsearch and Kibana on localhost, reached Kibana through an SSH tunnel, and kept their ports closed in the firewall.</p>
+<h3 id="r9-3">7.3 What the collected logs show</h3>
+<p>I collected the Apache, ELK and Squid logs for the submission. Reading them confirms what I saw in Kibana:</p>
+<table><tr><th><b>Log file</b></th><th><b>Content</b></th><th><b>What I noticed</b></th></tr><tr><td>Apache access.log</td><td>49 HTTP requests</td><td>42 came from 127.0.0.1 (my curl tests) and 7 from 192.168.64.1 (my Mac).</td></tr><tr><td>Apache ssl_access.log</td><td>47 HTTPS requests</td><td>40 were 404 errors for /nothere, from my test loop. The Firefox requests show the browser and version (Firefox 157 on macOS).</td></tr><tr><td>Apache error.log</td><td>11 lines</td><td>Mostly start and restart notices, plus the AH00558 ServerName warning.</td></tr><tr><td>Squid access.log</td><td>14 proxied requests</td><td>10 to alero.local (1 TCP_MISS, 9 TCP_MEM_HIT), 3 to example.com and 1 HTTPS tunnel (CONNECT) to www.epita.fr.</td></tr><tr><td>Elasticsearch</td><td>216 INFO, 2 WARN</td><td>Both warnings concern a single-node test setup: security is disabled, and the discovery settings are not meant for production.</td></tr><tr><td>Logstash</td><td>88 INFO, 12 WARN</td><td>The warnings are reconnections to Elasticsearch after each Logstash restart.</td></tr><tr><td>Kibana</td><td>Startup and request logs</td><td>Warnings that session cookies travel over HTTP and that no encryption keys are set, because security is disabled.</td></tr></table>
+<p>Some lines needed an explanation:</p>
+<ul><li>After opening the site in my browser, I noticed requests for <b>/favicon.ico</b> with a 404 status. This is because browsers automatically ask for the small icon shown in the tab, and my site does not have one.</li><li>I noticed one line from my Mac with no request and status <b>408</b> (<code>&quot;-&quot; 408</code>). This is because the browser opened a spare connection in advance to load pages faster, then never used it, so Apache closed it with Request Timeout.</li><li>I noticed three <b>304 Not Modified</b> responses over HTTPS. This is because Firefox already had the page in its cache and only asked Apache whether it had changed.</li><li>In error.log, I noticed the startup line only mentions <b>OpenSSL/3.0.13</b> after 13:31. This is because that is when I enabled the SSL module, so Apache started loading OpenSSL for HTTPS.</li><li>In the Squid log, I noticed 9 of my 10 requests to alero.local were <b>TCP_MEM_HIT</b>. This is because Squid answered them from its memory cache, so they never reached Apache.</li></ul>
+<p>These logs show why monitoring is needed. Every visitor, error, cache hit and blocked connection leaves a trace. With ELK, these traces become searchable and visual, so a problem such as a sudden wave of 404 errors or requests from an unknown IP can be spotted quickly instead of being lost in text files.</p>
+</section>
+<section class="card" id="r10"><h2>8. Declaration on the use of AI</h2>
+<p>I used an AI assistant (Claude, by Anthropic) during this project. It helped me prepare and correct the commands and configuration files, explained errors I encountered, and helped me draft and format this report from my screenshots and notes.</p>
+<p>All the steps were carried out directly by me on my own virtual machine. Every screenshot comes from my own environment, and I checked the commands, results and explanations before including them. I take full ownership of this work and of its content.</p>
+</section>
+</div>
+</div>
+</div></main>
+<nav class="pager"><div class="wrap"><a class="pg prev" href="../privacy-by-design-smart-home-iot/"><small>← Previous report</small><b>Privacy by design, smart home IoT</b></a><a class="pg all" href="../"><small>Portfolio</small><b>All reports</b></a><a class="pg next" href="../njrat-malware-analysis/"><small>Back to the first report →</small><b>njRAT malware analysis</b></a></div></nav>
+<footer><div class="wrap">© 2026 Alero Awani · Threat assessment · Vulnerability research · Cloud security</div></footer>
+<script>
+(function(){
+  var btns=document.querySelectorAll('[role=tab]');
+  function show(t,scroll){
+    btns.forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===t)});
+    document.getElementById('pane-summary').hidden=t!=='summary';
+    document.getElementById('pane-report').hidden=t!=='report';
+    if(scroll)window.scrollTo({top:document.querySelector('.tabbar').offsetTop,behavior:'smooth'});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab,true);history.replaceState(null,'',b.dataset.tab==='report'?'#report':'#summary')})});
+  document.querySelectorAll('a[data-tab]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.dataset.tab,true);history.replaceState(null,'','#report')})});
+  function fromHash(){
+    var h=location.hash.slice(1);if(!h)return show('summary');
+    if(h==='report')return show('report',true);if(h==='summary')return show('summary',true);
+    var el=document.getElementById(h);if(!el)return;
+    show(el.closest('#pane-report')?'report':'summary');el.scrollIntoView();
+  }
+  window.addEventListener('hashchange',fromHash);fromHash();
+})();
+</script>
+<script>
+(function(){var r=document.documentElement,b=document.querySelector('.theme-toggle');if(!b)return;
+function paint(){var l=r.dataset.theme==='light';b.querySelector('.ic').textContent=l?'☾':'☀';b.querySelector('.lb').textContent=l?'dark':'light';b.setAttribute('aria-label',l?'Switch to dark mode':'Switch to light mode')}
+b.addEventListener('click',function(){if(r.dataset.theme==='light'){delete r.dataset.theme;try{localStorage.setItem('theme','dark')}catch(e){}}else{r.dataset.theme='light';try{localStorage.setItem('theme','light')}catch(e){}}paint()});paint()})();
+</script>
+</body>
+</html>
